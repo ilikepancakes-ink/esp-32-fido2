@@ -42,7 +42,9 @@ jobs:
           cp build/bootloader/bootloader.bin dist/
           cp build/partition_table/partition-table.bin dist/
           # Single merged image flashable at offset 0x0.
-          esptool.py --chip esp32s3 merge-bin -o dist/esp32-fido2-merged.bin @build/flash_args
+          # flash_args paths are relative to build/, so merge from there.
+          # esptool in IDF 5.5 uses underscore subcommands (merge_bin).
+          (cd build && esptool.py --chip esp32s3 merge_bin -o ../dist/esp32-fido2-merged.bin @flash_args)
           cd dist && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Upload workflow artifact
@@ -60,7 +62,7 @@ jobs:
             Automated firmware build for commit ${{ github.sha }}.
 
             - `esp32-fido2-merged.bin` — flash at offset `0x0`:
-              `esptool.py --chip esp32s3 -p PORT write-flash 0x0 esp32-fido2-merged.bin`
+              `esptool.py --chip esp32s3 -p PORT write_flash 0x0 esp32-fido2-merged.bin`
             - Individual app/bootloader/partition images plus `SHA256SUMS.txt` also attached.
 
             Final config: dev auto-presence and vendor-reboot compiled out.
