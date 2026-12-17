@@ -5,10 +5,18 @@ built hardening-first: roughly 10% authenticator, 90% attack-surface
 removal and key protection. Anything the key does not need is compiled
 out, not merely unused.
 
-**Status: milestone 1 skeleton.** USB CTAPHID framing with INIT/PING/WINK.
-No credential crypto yet, and the firmware does not advertise CBOR
-capability until the CTAP core actually exists. Do not register this
-with any real account.
+**Status: working CTAP 2.1 authenticator** (USB HID transport).
+MakeCredential/GetAssertion (resident + non-resident), ClientPIN
+protocol 2, credProtect, hmac-secret(+mc), credMgmt, largeBlobs,
+authenticatorConfig/minPinLength/alwaysUv. Acceptance suite in
+`tools/test_ctap.py` passes in full, including hostile-input and
+libfido2/systemd key-agreement-reuse regressions. Verified in Firefox
+(webauthn.io) and enrolled as a LUKS2 FIDO2 unlock token
+(systemd-cryptenroll, PIN + touch). No FIDO certification claim;
+packed self-attestation, dev AAGUID/VID/PID. BLE transport and the
+eFuse lockdown ceremony (Secure Boot V2, flash/NVS encryption) are
+future milestones — master secret and PIN verifier are still
+plaintext in NVS until then, so treat physical possession accordingly.
 
 ## Hardware
 
@@ -158,11 +166,11 @@ slow (~6s per PBKDF2 at 240MHz; processing keepalives sent).
 - Long PIN KDF must feed + yield to the task watchdog (idle-task
   watchdog included); pdMS_TO_TICKS(1)==0 at 100Hz tick.
 
-## CTAP 2.1 compliance package (2026-12-17, pending hardware test)
+## CTAP 2.1 compliance package (2026-12-17, hardware-verified)
 
 Implemented on top of milestone 2, each with acceptance tests in
-`tools/test_ctap.py` (not yet run against hardware — first flash needs
-BOOT+RST, then dev build + full suite, then final build):
+`tools/test_ctap.py`, run green against hardware on 2026-12-17
+(dev build acceptance, then final build with dev paths off):
 
 | Feature | Status |
 |---|---|
