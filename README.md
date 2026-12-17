@@ -113,7 +113,7 @@ cycle. The final/prod build has that and CONFIG_FIDO_DEV_AUTO_UP off,
 so reflashing it requires ROM download mode: hold BOOT, tap RST,
 release BOOT (native USB port), then flash with
 `esptool --after watchdog-reset` (plain hard-reset re-enters download
-on this board — GPIO0 samples low).
+on this board   GPIO0 samples low).
 
 ## Milestone 2 status (2026-12-17)
 
@@ -125,7 +125,7 @@ ClientPIN protocol 2 (setPIN/changePIN/getPinUvAuthToken with
 permissions+RP binding, wrong-PIN retry decrement), Reset,
 Selection. Credential keys are HKDF-derived from an on-device master
 secret (never stored); resident metadata AES-256-GCM-wrapped in the
-`creds` NVS partition (not yet NVS-encrypted — lockdown milestone).
+`creds` NVS partition (not yet NVS-encrypted   lockdown milestone).
 HID-only enumeration (no CDC), Wi-Fi/BT/PSRAM compiled out, zero
 non-ROM Wi-Fi/BT/lwIP symbols in the ELF. Final build flashed with
 dev auto-presence and vendor-reboot OFF, board left reset, PIN unset.
@@ -133,7 +133,7 @@ dev auto-presence and vendor-reboot OFF, board left reset, PIN unset.
 Known limits: no BLE transport yet, no credential management
 (credMgmt=false), no credProtect/largeBlob/hmac-secret extensions
 (unsupported extension inputs are ignored per CTAP2, with no
-extension outputs and the ED flag clear — a credProtect "enforce"
+extension outputs and the ED flag clear   a credProtect "enforce"
 request is therefore NOT enforced, and an RP checking for the
 credProtect output will see it absent; erroring with 0x16 instead
 broke Firefox, whose authenticator-rs sends extensions regardless
@@ -150,7 +150,7 @@ slow (~6s per PBKDF2 at 240MHz; processing keepalives sent).
    Register. When prompted for the security key, **press the BOOT
    button** on the board (fresh press; 30s window).
 3. Set a PIN when the browser/OS asks (first registration), or enter
-   it on later logins. PIN operations take several seconds — that is
+   it on later logins. PIN operations take several seconds   that is
    the KDF, keepalives are sent; do not unplug.
 4. Authenticate with the same username + BOOT press to verify.
 
@@ -193,7 +193,7 @@ credBlob, thirdPartyPayment, CTAP1/U2F, pinUvAuthProtocol 1 (protocol
 AAGUID/VID/PID). No certification claim is made or implied.
 Revocation denylist holds 64 credential hashes (oldest dropped);
 resident capacity 32. Master secret + PIN verifier still plaintext in
-NVS until lockdown (flash/NVS encryption) — unchanged.
+NVS until lockdown (flash/NVS encryption)   unchanged.
 
 Known limits from the 2026-12-17 review, deliberately deferred (not
 fixed, do not claim otherwise):
