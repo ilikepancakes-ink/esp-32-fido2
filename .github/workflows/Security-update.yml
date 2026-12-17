@@ -1,0 +1,106 @@
+name: Update security policy safe list
+
+# Runs after the Build firmware workflow finishes (that workflow creates
+# the per-commit release). A release event cannot be used here: releases
+# created with the default GITHUB_TOKEN do not trigger other workflows.
+# workflow_run does fire. Schedule and manual dispatch are fallbacks.
+
+on:
+  workflow_run:
+    workflows: ["Build firmware"]
+    types: [completed]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-security-policy
+  cancel-in-progress: false
+
+jobs:
+  update-safe-list:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Rewrite safe list from latest 5 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release list --limit 5 \
+            --json tagName,name,publishedAt,isDraft,isPrerelease \
+            > /tmp/releases.json
+          python3 - <<'PY'
+          import json, re
+
+          releases = [
+              r for r in json.load(open("/tmp/releases.json"))
+              if not r["isDraft"]
+          ][:5]
+
+          lines = [
+              "| Build | Released | Safe for new users |",
+              "|---|---|---|",
+          ]
+          if not releases:
+              lines.append(
+                  "| _No releases recorded yet. The automation fills "
+                  "this table after the next release._ | | |"
+              )
+          for i, r in enumerate(releases):
+              tag = r["tagName"]
+              build = tag.removeprefix("build-")
+              short = build[:12]
+              date = (r.get("publishedAt") or "")[:10]
+              # Safe checkmark on the three most recent builds only.
+              mark = "✅ Safe" if i < 3 else "❌ Superseded"
+              url = (
+                  "https://github.com/${{ github.repository }}"
+                  f"/releases/tag/{tag}"
+              )
+              lines.append(f"| [`{short}`]({url}) | {date} | {mark} |")
+
+          table = "\n".join(lines)
+          path = "SECURITY.md"
+          text = open(path).read()
+          pattern = re.compile(
+              r"(<!-- SAFE-LIST:START -->\n).*?(\n<!-- SAFE-LIST:END -->)",
+              re.DOTALL,
+          )
+          if not pattern.search(text):
+              raise SystemExit("SAFE-LIST markers not found in SECURITY.md")
+          new = pattern.sub(lambda m: m.group(1) + table + m.group(2), text)
+          if new != text:
+              open(path, "w").write(new)
+              print("safe list updated")
+          else:
+              print("safe list already current")
+          PY
+
+      - name: Commit if changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- SECURITY.md; then
+            echo "SECURITY.md unchanged, nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git add SECURITY.md
+          # [skip ci] stops this commit from triggering a firmware build,
+          # which would create a release, which would rerun this workflow.
+          git commit -m "Update SECURITY.md safe list [skip ci]"
+          git push origin main
