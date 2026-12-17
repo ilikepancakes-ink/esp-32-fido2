@@ -3,12 +3,12 @@
 Two columns that must never be confused: the **dev build** (what we run
 while developing; eFuses untouched, everything reversible) and the
 **production lockdown** (irreversible eFuse ceremony, performed once,
-last, on frozen firmware — ideally rehearsed on a sacrificial board).
+last, on frozen firmware  ideally rehearsed on a sacrificial board).
 
 ## Dev build (current)
 
 - [x] Wi-Fi excluded from build (`set(COMPONENTS main)`; the Kconfig
-      symbol is promptless in IDF 5.5) — forever; zero Wi-Fi symbols in ELF
+      symbol is promptless in IDF 5.5)  forever; zero Wi-Fi symbols in ELF
 - [x] Bluetooth excluded until BLE milestone; then NimBLE only,
       never Bluedroid / BT-Classic
 - [x] PSRAM component excluded, never enabled
@@ -26,7 +26,7 @@ last, on frozen firmware — ideally rehearsed on a sacrificial board).
       indefinite-length / non-canonical rejection (fuzz pass still TODO)
 - [x] PIN retry counter + lockout persisted across power cycles
       (PBKDF2-HMAC-SHA256 60k verifier; KDF feeds+yields to watchdog and
-      emits processing keepalives — changePIN runs it twice, ~12s)
+      emits processing keepalives  changePIN runs it twice, ~12s)
 - [x] User-presence button required for MakeCredential/GetAssertion
       (GPIO0 fresh press edge, 30s timeout, UP-needed keepalives;
       CONFIG_FIDO_DEV_AUTO_UP exists for tests, OFF in final build)
@@ -36,7 +36,7 @@ last, on frozen firmware — ideally rehearsed on a sacrificial board).
       (dev reflash is CTAPHID vendor cmd 0x40 behind
       CONFIG_FIDO_DEV_VENDOR_REBOOT, OFF in final build)
 - [x] Unknown CTAP extensions ignored (no outputs, ED flag clear),
-      never 0x16 — Firefox sends extension inputs regardless of the
+      never 0x16  Firefox sends extension inputs regardless of the
       GetInfo list. Known extensions implemented 2026-12-17:
       credProtect (policy bound into credential-ID tag, enforced in
       GA/excludeList), hmac-secret + hmac-secret-mc (derived
@@ -59,7 +59,7 @@ last, on frozen firmware — ideally rehearsed on a sacrificial board).
 - [ ] Log level: none/warn in prod, no key material ever logged
 - [ ] Real VID/PID allocation before any distribution
 
-## Production lockdown (IRREVERSIBLE — last step, explicit sign-off)
+## Production lockdown (IRREVERSIBLE  last step, explicit sign-off)
 
 Order matters; follow Espressif's host-based security workflow for
 ESP32-S3. Every burn below is permanent. Rehearse the whole sequence on
@@ -80,7 +80,7 @@ stage, and keep signed/encrypted images + keys backed up offline.
        secure download mode or `DIS_DOWNLOAD_MODE` /
        `DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE` /
        `DIS_USB_OTG_DOWNLOAD_MODE` as applicable
-       (keep `DIS_USB_OTG` UNburned — the key needs USB OTG for CTAPHID)
+       (keep `DIS_USB_OTG` UNburned  the key needs USB OTG for CTAPHID)
 9. [ ] Disable direct boot: `DIS_DIRECT_BOOT`
 10. [ ] Write-protect security eFuses; read-protect key blocks
 11. [ ] Verify: signed firmware boots, unsigned firmware rejected,
@@ -90,8 +90,8 @@ stage, and keep signed/encrypted images + keys backed up offline.
 
 ## Never do
 
-- Never burn eFuses during development "to test" — there is no undo.
+- Never burn eFuses during development "to test"  there is no undo.
 - Never enable secure boot / flash encryption before the firmware is
   frozen; a bug after lockdown can brick the key permanently.
 - Never ship the dev CDC interface, dev VID/PID, or verbose logs.
-- Never add Wi-Fi/OTA "for convenience" — physical updates only.
+- Never add Wi-Fi/OTA "for convenience"  physical updates only.
