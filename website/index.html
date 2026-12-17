@@ -50,7 +50,7 @@ code { background: #eee; padding: 0 .25em; }
 
 <p><b>Disclaimer:</b> the safe list is automated and it is only for new users picking a first build to flash. A checkmark means the build is recent. It does not mean anyone audited it. If you already use this key, do not use the safe list to decide about updates. Read the security bulletin in SECURITY.md instead. That is where it says when you actually need to update.</p>
 
-<h2>the honest limits</h2>
+<h2>limits</h2>
 <ul>
 <li>No eFuse lockdown yet. Secure Boot and flash encryption are still off. That step is permanent, so it happens last, after fuzzing, rehearsed on a spare board first.</li>
 <li>Because of that, the master secret and PIN verifier sit in plaintext NVS right now. Someone with your board and a flash dump can pull them out. Treat it as a strong possession factor, not a tamper proof vault.</li>
@@ -63,6 +63,5 @@ code { background: #eee; padding: 0 .25em; }
 
 <p>Security bug: do not open a public issue. Use the private vulnerability reporting on the GitHub repo Security tab. Normal bug: open an issue, include your build number.</p>
 
-<p>No tracking on this page. No scripts. It is one HTML file.</p>
 </body>
 </html>
