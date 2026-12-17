@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>esp32-fido</title>
+<style>
+body { font-family: sans-serif; max-width: 42em; margin: 2em auto; padding: 0 1em; line-height: 1.5; }
+h1 { font-size: 1.6em; }
+h2 { font-size: 1.2em; margin-top: 1.6em; }
+code { background: #eee; padding: 0 .25em; }
+@media (prefers-color-scheme: dark) {
+  body { background: #111; color: #eee; }
+  a { color: #8ab4f8; }
+  code { background: #333; }
+}
+</style>
+</head>
+<body>
+<h1>esp32-fido</h1>
+
+<p>This is a FIDO2 hardware passkey that runs on an ESP32-S3 board. You plug it in over USB, type a PIN, press the BOOT button, and it logs you in. That is the whole idea.</p>
+
+<p>No cloud account. No synced passkeys sitting in some vault. The private keys never leave the board. Most of them are not even stored. They get derived on the fly when needed.</p>
+
+<h2>what it does</h2>
+<ul>
+<li>USB only. It shows up as a HID security key, like a YubiKey does.</li>
+<li>PIN plus physical touch. Both. Every time it matters.</li>
+<li>Resident and non-resident credentials, credProtect, hmac-secret, credential management, large blobs. The CTAP 2.1 stuff, not just the basics.</li>
+<li>Works in Firefox. Tested on webauthn.io.</li>
+<li>Can unlock a LUKS2 disk at boot through systemd-cryptenroll, PIN and touch included.</li>
+<li>Wi-Fi and Bluetooth code is compiled out of the firmware. Not disabled in a menu. Not present in the image at all. Same for PSRAM. If the key does not need it, it is not in there.</li>
+</ul>
+
+<h2>get it</h2>
+<ul>
+<li>Code: <a href="https://github.com/ilikepancakes-ink/esp-32-fido2">github.com/ilikepancakes-ink/esp-32-fido2</a></li>
+<li>Firmware downloads: <a href="https://github.com/ilikepancakes-ink/esp-32-fido2/releases">releases</a>. Every commit on main builds one. Grab the merged image, check the SHA256 sums, flash at <code>0x0</code>.</li>
+<li>Setup guide: <a href="https://github.com/ilikepancakes-ink/esp-32-fido2/blob/main/docs/how-to.md">docs/how-to.md</a>. Flashing, PIN setup, site registration, LUKS, troubleshooting.</li>
+</ul>
+
+<p>Short version: hold BOOT, tap RST, release BOOT, flash with esptool, set a PIN with <code>fido2-token -S</code> before you enroll it anywhere, then register it like any other security key. Set the PIN first. Seriously. LUKS enrollment without a PIN breaks once you add one later.</p>
+
+<h2>security</h2>
+
+<p>Full policy: <a href="https://github.com/ilikepancakes-ink/esp-32-fido2/blob/main/SECURITY.md">SECURITY.md</a>. Read it before you trust this thing with real accounts.</p>
+
+<p>There is a safe list in that file. It shows the 5 newest builds and puts a checkmark on the first 3. A bot updates it after every release.</p>
+
+<p><b>Disclaimer:</b> the safe list is automated and it is only for new users picking a first build to flash. A checkmark means the build is recent. It does not mean anyone audited it. If you already use this key, do not use the safe list to decide about updates. Read the security bulletin in SECURITY.md instead. That is where it says when you actually need to update.</p>
+
+<h2>the honest limits</h2>
+<ul>
+<li>No eFuse lockdown yet. Secure Boot and flash encryption are still off. That step is permanent, so it happens last, after fuzzing, rehearsed on a spare board first.</li>
+<li>Because of that, the master secret and PIN verifier sit in plaintext NVS right now. Someone with your board and a flash dump can pull them out. Treat it as a strong possession factor, not a tamper proof vault.</li>
+<li>Self attestation only. No FIDO certification, no MDS entry. Some enterprise services will reject it for that.</li>
+<li>USB only. No BLE, no NFC, no old U2F.</li>
+<li>Use a PIN longer than 4 characters if the key protects anything serious. You get 8 tries total, then only a reset recovers it, and reset wipes everything.</li>
+</ul>
+
+<h2>found a bug?</h2>
+
+<p>Security bug: do not open a public issue. Use the private vulnerability reporting on the GitHub repo Security tab. Normal bug: open an issue, include your build number.</p>
+
+<p>No tracking on this page. No scripts. It is one HTML file.</p>
+</body>
+</html>
