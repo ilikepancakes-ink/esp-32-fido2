@@ -15,7 +15,7 @@ libfido2/systemd key-agreement-reuse regressions. Verified in Firefox
 (systemd-cryptenroll, PIN + touch). No FIDO certification claim;
 packed self-attestation, dev AAGUID/VID/PID. BLE transport and the
 eFuse lockdown ceremony (Secure Boot V2, flash/NVS encryption) are
-future milestones — master secret and PIN verifier are still
+future milestones, master secret and PIN verifier are still
 plaintext in NVS until then, so treat physical possession accordingly.
 
 ## Hardware
@@ -47,7 +47,7 @@ ctap/ boundary so USB and BLE share one audited core.
 
 The composite device includes a CDC serial interface for boot logs and
 1200-baud-touch reflashing. **It must be removed in the production
-build** — a security key must not expose a serial console. It accepts
+build**  a security key must not expose a serial console. It accepts
 no commands (only `?` reprints the banner); there is no shell even in dev.
 
 ## Threat model
