@@ -1,9 +1,6 @@
 # esp32-fido-key
 
 A FIDO2/CTAP2 security key on an ESP32-S3 (16MB flash, 8MB PSRAM),
-built hardening-first: roughly 10% authenticator, 90% attack-surface
-removal and key protection. Anything the key does not need is compiled
-out, not merely unused.
 
 **Status: working CTAP 2.1 authenticator** (USB HID transport).
 MakeCredential/GetAssertion (resident + non-resident), ClientPIN
