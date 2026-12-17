@@ -13,11 +13,11 @@ recent builds carry a safe checkmark.
 <!-- SAFE-LIST:START -->
 | Build | Released | Safe for new users |
 |---|---|---|
+| [`67ba6906c6b7`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-67ba6906c6b71cda39780d05839fb52f21396592) | 2026-12-17 | ✅ Safe |
 | [`f18ede07d6a4`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-f18ede07d6a4c0d6770a3c41612e13aae70751d3) | 2026-12-17 | ✅ Safe |
 | [`b3e8dfaed5a2`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-b3e8dfaed5a28ece239879b2672d211f6ae9e8f9) | 2026-12-17 | ✅ Safe |
-| [`a02ed270b8e3`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-a02ed270b8e3374b9c2a07c48e3ea1329557764f) | 2026-12-17 | ✅ Safe |
+| [`a02ed270b8e3`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-a02ed270b8e3374b9c2a07c48e3ea1329557764f) | 2026-12-17 | ❌ Superseded |
 | [`172c592e36ab`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-172c592e36ab7ba6acb6fcd31d8e0e529c2cd0f2) | 2026-12-17 | ❌ Superseded |
-| [`f2d0e17c7189`](https://github.com/ilikepancakes-ink/esp-32-fido2/releases/tag/build-f2d0e17c7189c8c6b4e062f6d62f99767979bce2) | 2026-12-17 | ❌ Superseded |
 <!-- SAFE-LIST:END -->
 
 > **Disclaimer:** The safe list above is automated. It only applies to
