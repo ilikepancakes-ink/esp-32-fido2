@@ -1,0 +1,81 @@
+name: Deploy website
+
+# Deploys website/ to the VPS whenever a commit touches it.
+# The live site is static files in /opt/esp32-fido-site/ served by
+# nginx, so a content update needs no nginx reload.
+#
+# Required repository secrets (Settings > Secrets and variables >
+# Actions):
+#   VPS_HOST        VPS public IP or hostname, e.g. 77.216.208.91
+#   VPS_USER        deploy user on the VPS, e.g. deploy
+#   VPS_SSH_KEY     private key for that user (dedicated deploy key,
+#                   not your personal key)
+#   VPS_KNOWN_HOSTS output of: ssh-keyscan -H <VPS_HOST>
+# Optional:
+#   VPS_PORT        SSH port, defaults to 22
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-website
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up SSH
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync website to VPS
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+          port="${VPS_PORT:-22}"
+          # README.md is repo documentation, not part of the live site.
+          rsync -az --delete --exclude README.md \
+            -e "ssh -i ~/.ssh/deploy_key -p $port -o IdentitiesOnly=yes" \
+            website/ "$VPS_USER@$VPS_HOST:/opt/esp32-fido-site/"
+
+      - name: Verify live site
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              https://esp32-fido.ilikepancakes.ink/)
+            if [ "$code" = "200" ]; then
+              echo "live site OK (200)"
+              exit 0
+            fi
+            echo "attempt $i: HTTP $code, retrying"
+            sleep 5
+          done
+          echo "::error::live site did not return 200 after deploy"
+          exit 1
