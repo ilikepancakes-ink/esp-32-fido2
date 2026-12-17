@@ -1,106 +1,81 @@
-name: Update security policy safe list
+name: Deploy website
 
-# Runs after the Build firmware workflow finishes (that workflow creates
-# the per-commit release). A release event cannot be used here: releases
-# created with the default GITHUB_TOKEN do not trigger other workflows.
-# workflow_run does fire. Schedule and manual dispatch are fallbacks.
+# Deploys website/ to the VPS whenever a commit touches it.
+# The live site is static files in /opt/esp32-fido-site/ served by
+# nginx, so a content update needs no nginx reload.
+#
+# Required repository secrets (Settings > Secrets and variables >
+# Actions):
+#   VPS_HOST        VPS public IP or hostname, e.g. 77.216.208.91
+#   VPS_USER        deploy user on the VPS, e.g. deploy
+#   VPS_SSH_KEY     private key for that user (dedicated deploy key,
+#                   not your personal key)
+#   VPS_KNOWN_HOSTS output of: ssh-keyscan -H <VPS_HOST>
+# Optional:
+#   VPS_PORT        SSH port, defaults to 22
 
 on:
-  workflow_run:
-    workflows: ["Build firmware"]
-    types: [completed]
-  schedule:
-    - cron: "17 6 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: update-security-policy
+  group: deploy-website
   cancel-in-progress: false
 
 jobs:
-  update-safe-list:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      github.event.workflow_run.conclusion == 'success'
+  deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: main
 
-      - name: Rewrite safe list from latest 5 releases
+      - name: Set up SSH
+        shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync website to VPS
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+          port="${VPS_PORT:-22}"
+          # README.md is repo documentation, not part of the live site.
+          rsync -az --delete --exclude README.md \
+            -e "ssh -i ~/.ssh/deploy_key -p $port -o IdentitiesOnly=yes" \
+            website/ "$VPS_USER@$VPS_HOST:/opt/esp32-fido-site/"
+
+      - name: Verify live site
         shell: bash
         run: |
           set -euo pipefail
-          gh release list --limit 5 \
-            --json tagName,name,publishedAt,isDraft,isPrerelease \
-            > /tmp/releases.json
-          python3 - <<'PY'
-          import json, re
-
-          releases = [
-              r for r in json.load(open("/tmp/releases.json"))
-              if not r["isDraft"]
-          ][:5]
-
-          lines = [
-              "| Build | Released | Safe for new users |",
-              "|---|---|---|",
-          ]
-          if not releases:
-              lines.append(
-                  "| _No releases recorded yet. The automation fills "
-                  "this table after the next release._ | | |"
-              )
-          for i, r in enumerate(releases):
-              tag = r["tagName"]
-              build = tag.removeprefix("build-")
-              short = build[:12]
-              date = (r.get("publishedAt") or "")[:10]
-              # Safe checkmark on the three most recent builds only.
-              mark = "✅ Safe" if i < 3 else "❌ Superseded"
-              url = (
-                  "https://github.com/${{ github.repository }}"
-                  f"/releases/tag/{tag}"
-              )
-              lines.append(f"| [`{short}`]({url}) | {date} | {mark} |")
-
-          table = "\n".join(lines)
-          path = "SECURITY.md"
-          text = open(path).read()
-          pattern = re.compile(
-              r"(<!-- SAFE-LIST:START -->\n).*?(\n<!-- SAFE-LIST:END -->)",
-              re.DOTALL,
-          )
-          if not pattern.search(text):
-              raise SystemExit("SAFE-LIST markers not found in SECURITY.md")
-          new = pattern.sub(lambda m: m.group(1) + table + m.group(2), text)
-          if new != text:
-              open(path, "w").write(new)
-              print("safe list updated")
-          else:
-              print("safe list already current")
-          PY
-
-      - name: Commit if changed
-        shell: bash
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- SECURITY.md; then
-            echo "SECURITY.md unchanged, nothing to commit"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
-          git add SECURITY.md
-          # [skip ci] stops this commit from triggering a firmware build,
-          # which would create a release, which would rerun this workflow.
-          git commit -m "Update SECURITY.md safe list [skip ci]"
-          git push origin main
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              https://esp32-fido.ilikepancakes.ink/)
+            if [ "$code" = "200" ]; then
+              echo "live site OK (200)"
+              exit 0
+            fi
+            echo "attempt $i: HTTP $code, retrying"
+            sleep 5
+          done
+          echo "::error::live site did not return 200 after deploy"
+          exit 1
