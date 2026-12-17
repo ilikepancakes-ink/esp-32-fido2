@@ -1,0 +1,27 @@
+ref,description,part_number,qty,package,notes
+U1,ESP32-S3 module 16MB flash 8MB PSRAM,ESP32-S3-WROOM-1-N16R8,1,SMD module 18x25.5mm,PSRAM unused; GPIO35-37 reserved
+U2,USB 2.0 2:1 mux,TS3USB221RSER,1,VSON-10 3x3mm,Selects USB-A or USB-C data
+U3,3.3V LDO 600mA,AP2112K-3.3TRG1,1,SOT-23-5,
+"U4,U5",USB ESD protection,USBLC6-2SC6,2,SOT-23-6,One per connector
+U6,Fingerprint module UART,FPC1020A module 30x18mm,1,"Module, cable",Templates on module; verify cable pinout
+J1,USB-A male plug metal shell,USB-A plug SMD/TH board mount,1,Edge mount,Left end
+J2,USB-C receptacle USB2.0,USB4085-GF-A or equiv 16P,1,SMD mid-mount,Right end; CC Rd fitted on PCB
+J3,Sensor connector 6 pin,JST SM06B-SRSS-TB,1,JST SH 1.0mm,GND RX TX 3V3G TOUCH TPWR
+D1,Status LED green,0603 green LED,1,0603,"GPIO21, under case hole"
+"D2,D3",Schottky diode VBUS OR,SS34,2,SMA,One per VBUS leg
+"F1,F2",Polyfuse 500mA,MF-MSMF050-2,2,1812,One per VBUS leg
+Q1,P-channel MOSFET sensor power gate,AO3401A,1,SOT-23,"Gate GPIO15, pull-up fitted"
+SW1,User presence button side mount,Side tactile switch 3x6mm,1,SMD side,GPIO0
+SW2,Reset button,Tactile switch 3x3mm,1,SMD,"EN, recessed"
+"R1,R2",CC pull-down 5.1k,5.1k 0402 1%,2,0402,USB-C Rd
+R3,LED resistor 1k,1k 0402,1,0402,
+R4,Q1 gate pull-up 100k,100k 0402,1,0402,Sensor off by default
+"R5,R6",UART series 100 ohm,100R 0402,2,0402,Sensor UART
+"R7,R8",VBUS divider 100k,100k 0402,2,0402,Port detect
+"R9,R10",VBUS divider 47k,47k 0402,2,0402,Port detect
+R11,Shield resistor 1M (option),1M 0402,1,0402,Fit R11+C9 or 0R link
+C1,LDO input 10uF,10uF 0805 X5R,1,0805,
+C2,LDO output 10uF,10uF 0805 X5R,1,0805,
+C3-C8,Decoupling 100nF,100nF 0402 X7R,6,0402,At each IC power pin
+C9,Shield cap 4.7nF (option),4.7nF 0402,1,0402,See R11
+TP1-TP6,Test pads,Pogo pads 1mm,6,PCB,3V3 GND EN GPIO0 TX RX
