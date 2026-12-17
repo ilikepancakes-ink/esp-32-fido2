@@ -1,0 +1,22 @@
+menu "FIDO key"
+
+config FIDO_DEV_AUTO_UP
+    bool "DEV ONLY: auto-confirm user presence (no button)"
+    default n
+    help
+        Automated-test builds only. When enabled, MakeCredential /
+        GetAssertion / Reset / Selection do not wait for the BOOT
+        button. The final flashed build MUST have this off; a key
+        that consents by itself is not a security key.
+
+config FIDO_DEV_VENDOR_REBOOT
+    bool "DEV ONLY: CTAPHID vendor command reboots to ROM download"
+    default n
+    help
+        Automated-test/dev builds only. CTAPHID vendor command 0x40
+        reboots into ROM download mode for hands-free reflashing,
+        replacing the dev CDC interface (CDC+HID composite wedged
+        the TinyUSB stack repeatedly; HID-only is also the
+        production shape). MUST be off in the final build.
+
+endmenu

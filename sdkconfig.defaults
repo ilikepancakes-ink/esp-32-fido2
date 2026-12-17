@@ -1,0 +1,94 @@
+# esp32-fido-key - hardening-first defaults (dev build)
+# Principle: anything the key does not need is compiled OUT, not just unused.
+# Production lockdown deltas are tracked in docs/HARDENING.md.
+
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# --- Radios: OFF. Wi-Fi and Bluetooth are not compiled in at all in
+# milestone 1. BLE (NimBLE only, never Bluedroid/BT-Classic) returns in a
+# later milestone as the secondary transport. Wi-Fi never returns.
+# NOTE: CONFIG_ESP_WIFI_ENABLED is promptless (forced y) in IDF 5.5, and
+# BT/SPIRAM Kconfig symbols do not even exist unless their components are
+# in the build. Radios + PSRAM are therefore excluded structurally by
+# set(COMPONENTS main) in the top-level CMakeLists.txt: esp_wifi, bt and
+# esp_psram are not in the component list, and the final ELF contains
+# zero Wi-Fi/BT/lwIP symbols (verified with nm). When the BLE milestone
+# adds the bt component back, NimBLE-only config goes here.
+
+# --- No OTA, no rollback machinery, single factory app.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=n
+
+# --- Secure boot / flash encryption: NOT enabled yet. Enabling them is
+# the irreversible production lockdown ceremony (docs/HARDENING.md).
+# These lines exist so the state is explicit, not accidental.
+CONFIG_SECURE_BOOT=n
+CONFIG_SECURE_FLASH_ENC_ENABLED=n
+
+# --- Memory / compiler hardening
+CONFIG_ESP_SYSTEM_MEMPROT_FEATURE=y
+CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
+# Dev only: comprehensive heap poisoning catches use-after-free early.
+# Production: switch to CONFIG_HEAP_POISONING_LIGHT (see HARDENING.md).
+CONFIG_HEAP_POISONING_COMPREHENSIVE=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE=y
+
+# --- Brownout detector on, highest threshold: fail closed on glitchy power.
+CONFIG_ESP_BROWNOUT_DET=y
+CONFIG_ESP_BROWNOUT_DET_LVL_SEL_7=y
+
+# --- Panic = reboot, never halt with keys in RAM on a debug console.
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+# --- Console/logging (dev): UART0 console (the board's bridge port).
+# NOT USB Serial/JTAG: it shares the USB PHY with TinyUSB OTG and
+# logging into it while OTG owns the PHY can stall the USB stack
+# (observed wedge: enumeration persists, endpoints stop ACKing).
+# The TinyUSB CDC interface is a dev-only log/flash channel and MUST
+# be removed from the production build (README, HARDENING.md),
+# along with this console.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_COLORS=n
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+# --- TinyUSB HID-only: FIDO CTAPHID. No CDC interface: the CDC+HID
+# composite wedged repeatedly in dev, and HID-only is the prod shape.
+# Dev reflashing uses the CTAPHID vendor reboot command (below).
+CONFIG_TINYUSB_CDC_ENABLED=n
+CONFIG_TINYUSB_CDC_COUNT=0
+CONFIG_TINYUSB_HID_COUNT=1
+
+# --- Crypto surface: P-256 only. Every other curve mbedTLS offers is
+# compiled out; ES256 is the only algorithm this key speaks.
+CONFIG_MBEDTLS_ECP_DP_SECP256R1_ENABLED=y
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP521R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=n
+
+# User presence is the physical BOOT button. Auto-UP exists only as a
+# compile-time option for automated tests and stays OFF here.
+CONFIG_FIDO_DEV_AUTO_UP=n
+CONFIG_FIDO_DEV_VENDOR_REBOOT=n
+
+# TinyUSB task stack headroom.
+CONFIG_TINYUSB_TASK_STACK_SIZE=8192
+# Task watchdog panic: a wedged app loop reboots instead of hanging
+# with enumeration up and endpoints dead.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_TINYUSB_TASK_PRIORITY=7
+
+# Full speed: PIN KDF + P-256 are the hot paths; plugged-in key.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

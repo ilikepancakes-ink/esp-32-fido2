@@ -1,0 +1,23 @@
+idf_component_register(
+    SRCS
+        "app_main.c"
+        "transport/usb_descriptors.c"
+        "transport/ctaphid.c"
+        "ctap/ctap.c"
+        "ctap/cbor.c"
+        "crypto/crypto.c"
+        "storage/storage.c"
+    INCLUDE_DIRS
+        "."
+        "transport"
+        "ctap"
+        "crypto"
+        "storage"
+        "ble"
+    REQUIRES
+        esp_tinyusb
+        mbedtls
+        nvs_flash
+        esp_driver_gpio
+        esp_timer
+)

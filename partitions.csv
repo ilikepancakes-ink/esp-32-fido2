@@ -1,0 +1,14 @@
+# ESP32-S3 FIDO2 security key - 16MB flash layout
+# No OTA slots by design: firmware updates are physical-access only.
+# "creds" is a dedicated NVS partition for resident credentials; it is
+# NOT encrypted yet (milestone: enable NVS encryption + flash encryption
+# together during the production lockdown, see docs/HARDENING.md).
+# "nvs_keys" is reserved now so enabling NVS encryption later does not
+# require repartitioning.
+# Name,     Type, SubType,  Offset,   Size
+nvs,        data, nvs,      0x9000,   0x6000
+phy_init,   data, phy,      0xf000,   0x1000
+factory,    app,  factory,  0x10000,  0x300000
+creds,      data, nvs,      0x310000, 0x100000
+nvs_keys,   data, nvs_keys, 0x410000, 0x1000
+# Remainder of the 16MB flash is intentionally left unallocated.
