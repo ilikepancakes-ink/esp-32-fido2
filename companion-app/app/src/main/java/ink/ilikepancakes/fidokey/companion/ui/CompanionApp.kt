@@ -38,6 +38,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -101,10 +104,12 @@ fun CompanionApp(activity: FragmentActivity, viewModel: CompanionViewModel) {
     }
 
     LaunchedEffect(state.errorMessage, state.infoMessage) {
-        val message = state.errorMessage ?: state.infoMessage
+        val message = (state.errorMessage ?: state.infoMessage)
+            ?.takeIf { it.isNotBlank() }
         if (message != null) {
             snackbarHostState.showSnackbar(message)
-            viewModel.clearMessages()
+            // Do not clear here: the inline message card stays visible
+            // until the next action, so errors cannot vanish unread.
         }
     }
 
@@ -150,7 +155,38 @@ fun CompanionApp(activity: FragmentActivity, viewModel: CompanionViewModel) {
                     }
                 }
             },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    // Explicit colors: the default snackbar container is
+                    // inverseSurface, which under Material You dark
+                    // dynamic color rendered as a blank white box with
+                    // invisible text on Vel's phone.
+                    val isError = state.errorMessage != null
+                    Snackbar(
+                        containerColor = if (isError) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = if (isError) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    ) {
+                        Text(
+                            text = data.visuals.message.ifBlank {
+                                "Something happened, but no message was provided."
+                            },
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                }
+            },
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -165,6 +201,39 @@ fun CompanionApp(activity: FragmentActivity, viewModel: CompanionViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
+                }
+                val inlineMessage = (state.errorMessage ?: state.infoMessage)
+                    ?.takeIf { it.isNotBlank() }
+                if (inlineMessage != null) {
+                    val isError = state.errorMessage != null
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isError) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = if (isError) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = inlineMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
                 }
                 when {
                     !state.pairedLocally -> PairingScreen(

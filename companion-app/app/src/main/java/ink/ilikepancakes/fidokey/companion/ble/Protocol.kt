@@ -73,12 +73,25 @@ object Protocol {
     }
 
     /**
-     * Status characteristic value. Assumed to be the STATUS fields without
-     * the leading status byte (8 bytes), or with it (9 bytes). Returns
-     * null for anything else; the STATUS command stays authoritative.
+     * Status characteristic value. Firmware sends ONE flags byte:
+     * bit0 paired, bit1 pairing window open, bit2 PIN set,
+     * bit3 FIDO BLE advertising enabled. Older 8/9 byte STATUS-shaped
+     * values are also accepted. Returns null for anything else; the
+     * STATUS command stays authoritative for credential count and
+     * firmware version (reported as 0 here for the flags form).
      */
     fun parseStatusCharacteristic(value: ByteArray): DeviceStatusInfo? = try {
         when (value.size) {
+            1 -> {
+                val flags = value[0].toInt() and 0xFF
+                DeviceStatusInfo(
+                    pinSet = flags and 0x04 != 0,
+                    credentialCount = 0,
+                    bleAdvertising = flags and 0x08 != 0,
+                    paired = flags and 0x01 != 0,
+                    firmwareVersion = 0,
+                )
+            }
             8 -> parseStatusPayload(byteArrayOf(0) + value)
             9 -> parseStatusPayload(value)
             else -> null

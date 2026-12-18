@@ -1,6 +1,7 @@
 package ink.ilikepancakes.fidokey.companion
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ink.ilikepancakes.fidokey.companion.ble.BleManager
@@ -49,6 +50,10 @@ data class UiState(
 
 class CompanionViewModel(application: Application) : AndroidViewModel(application) {
 
+    private companion object {
+        const val TAG = "CompanionViewModel"
+    }
+
     private val store = SecureStore(application)
     private val ble = BleManager(application)
     private val client = CompanionClient(ble, viewModelScope)
@@ -85,7 +90,23 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
                 val parsed = ink.ilikepancakes.fidokey.companion.ble.Protocol
                     .parseStatusCharacteristic(value)
                 if (parsed != null && client.isAuthenticated) {
-                    _uiState.update { it.copy(status = parsed) }
+                    // Flags-only status (1 byte) has no credential count
+                    // or firmware version; merge it into the full status
+                    // instead of overwriting those fields with zeroes.
+                    _uiState.update { state ->
+                        val old = state.status
+                        state.copy(
+                            status = if (value.size == 1 && old != null) {
+                                old.copy(
+                                    pinSet = parsed.pinSet,
+                                    bleAdvertising = parsed.bleAdvertising,
+                                    paired = parsed.paired,
+                                )
+                            } else {
+                                parsed
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -373,15 +394,23 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun runBusy(message: String, block: suspend () -> Unit) {
         if (_uiState.value.isBusy) return
-        _uiState.update { it.copy(busyMessage = message, errorMessage = null) }
+        _uiState.update { it.copy(busyMessage = message, errorMessage = null, infoMessage = null) }
         viewModelScope.launch {
             try {
                 block()
             } catch (e: DeviceException) {
-                _uiState.update { it.copy(errorMessage = e.status.message) }
-            } catch (e: Exception) {
+                Log.e(TAG, "Device error during: $message", e)
                 _uiState.update {
-                    it.copy(errorMessage = e.message ?: "Something went wrong.")
+                    it.copy(errorMessage = e.status.message.ifBlank {
+                        "The key returned an error during: $message"
+                    })
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed during: $message", e)
+                val detail = e.message?.takeIf { it.isNotBlank() }
+                    ?: e.javaClass.simpleName
+                _uiState.update {
+                    it.copy(errorMessage = "Failed: $message $detail")
                 }
             } finally {
                 _uiState.update { it.copy(busyMessage = null) }
