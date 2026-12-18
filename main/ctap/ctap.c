@@ -1549,6 +1549,18 @@ bool ctap_companion_wait_up(void)
     return wait_user_presence(0) == CTAP_OK;
 }
 
+bool ctap_companion_wait_up_cid(uint32_t cid)
+{
+    // Real CID: UP-needed keepalives reach the USB host so it does
+    // not time out while waiting for touch.
+    return wait_user_presence(cid) == CTAP_OK;
+}
+
+void ctap_companion_keepalive(uint32_t cid, uint8_t status)
+{
+    if (s_cb.keepalive) s_cb.keepalive(cid, status);
+}
+
 // Verify pinUvAuthParam (key 4): protocol 2 authenticate() is the full
 // HMAC-SHA256 under the shared-secret HMAC key.
 static bool pin_verify_auth_param(const cbor_doc_t *doc, int root,

@@ -231,7 +231,7 @@ static bool wait_touch(void)
     return ctap_companion_wait_up();
 }
 
-uint8_t companion_pair_over_usb(const uint8_t *payload, size_t len)
+uint8_t companion_pair_over_usb(uint32_t cid, const uint8_t *payload, size_t len)
 {
     if (companion_is_paired()) return ST_ALREADY_PAIRED;
     if (!s_pending_pair.active ||
@@ -255,6 +255,8 @@ uint8_t companion_pair_over_usb(const uint8_t *payload, size_t len)
     crypto_zeroize(mac, sizeof(mac));
     if (!proof_ok) return ST_AUTH_FAILED;
     // PIN prompt step: reuse the ClientPIN verifier + retry counter.
+    // KDF takes ~6s; tell the host we are processing, not dead.
+    ctap_companion_keepalive(cid, 1);
     if (ctap_pin_is_set()) {
         uint8_t rc = verify_pin_payload(payload + 49, pin_len);
         if (rc != ST_OK) return rc;
@@ -264,8 +266,14 @@ uint8_t companion_pair_over_usb(const uint8_t *payload, size_t len)
     // Physical ownership: fresh touch, LED solid blue. Rapid blink
     // off first so the touch prompt is unambiguous.
     pairing_mode_set(false);
-    if (!wait_touch()) {
-        crypto_zeroize(&s_pending_pair, sizeof(s_pending_pair));
+    ctaphid_clear_cancel();
+    if (!ctap_companion_wait_up_cid(cid)) {
+        // Keep the pending session until expiry so the user can tap
+        // approve again without redoing the Bluetooth step.
+        if (esp_timer_get_time() < s_pending_pair.expires_us) {
+            pairing_mode_set(true);
+            s_pairing_deadline_us = s_pending_pair.expires_us;
+        }
         return ST_UP_TIMEOUT;
     }
     companion_config_t cfg = {0};
@@ -320,7 +328,7 @@ static void handle_pair_ble(uint16_t seq, const uint8_t *payload, size_t len)
     }
     crypto_sha256(payload, 64, s_pending_pair.app_pub_hash);
     s_pending_pair.active = true;
-    s_pending_pair.expires_us = s_pairing_deadline_us;
+    s_pending_pair.expires_us = esp_timer_get_time() + 180LL * 1000000;
     uint8_t resp[1 + 64 + 16];
     resp[0] = ST_OK;
     memcpy(resp + 1, pub_x, 32);

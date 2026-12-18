@@ -11,6 +11,8 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
+import java.nio.ByteBuffer
 import android.os.Build
 import ink.ilikepancakes.fidokey.companion.crypto.Crypto
 import ink.ilikepancakes.fidokey.companion.model.DeviceException
@@ -144,9 +146,21 @@ object UsbPairing {
             try {
                 val channel = openChannel(device, connection)
                 try {
-                    val cid = ctaphidInit(channel)
-                    // Long timeout: the device waits for touch.
-                    val response = transact(channel, cid, CMD_VENDOR_APPROVE, payload, 60_000)
+                    val cid = try {
+                        ctaphidInit(channel)
+                    } catch (e: IllegalStateException) {
+                        throw IllegalStateException("USB INIT stage failed: ${e.message}")
+                    }
+                    // Long timeout: PIN check takes ~6s, then the device
+                    // waits up to 30s for touch and sends keepalives.
+                    val response = try {
+                        transact(channel, cid, CMD_VENDOR_APPROVE, payload, 90_000)
+                    } catch (e: IllegalStateException) {
+                        throw IllegalStateException(
+                            "USB approval stage failed: ${e.message} " +
+                                "Touch BOOT once when the LED is solid blue.",
+                        )
+                    }
                     if (response.isEmpty()) {
                         throw IllegalStateException("Empty approval response from the key.")
                     }
@@ -284,7 +298,7 @@ object UsbPairing {
         expectedCommand: Int,
         timeoutMs: Long,
     ): ByteArray {
-        val deadline = System.currentTimeMillis() + timeoutMs
+        var deadline = System.currentTimeMillis() + timeoutMs
         var result: ByteArray? = null
         var received = 0
         var expectedSequence = 0
@@ -302,7 +316,11 @@ object UsbPairing {
                 if (byte4 and 0x80 == 0) continue
                 val command = byte4 and 0x7F
                 when (command) {
-                    CMD_KEEPALIVE -> continue
+                    CMD_KEEPALIVE -> {
+                        // Device is working (PIN check / touch wait).
+                        deadline = System.currentTimeMillis() + 45_000
+                        continue
+                    }
                     CMD_ERROR -> {
                         val code = if (report.size > 7) report[7].toInt() and 0xFF else -1
                         throw IllegalStateException(
@@ -334,23 +352,42 @@ object UsbPairing {
         }
     }
 
+    // The FIDO HID endpoints are interrupt endpoints. Android
+    // bulkTransfer is only defined for bulk endpoints and returns -1
+    // on interrupt endpoints on many devices, which made the approval
+    // stage time out with no response ever read. Use UsbRequest for
+    // interrupt endpoints, bulkTransfer only for bulk endpoints.
     private fun writeReport(channel: Channel, report: ByteArray) {
         val connection = channel.connection
         val endpointOut = channel.endpointOut
-        val written = if (endpointOut != null) {
-            connection.bulkTransfer(endpointOut, report, report.size, 5_000)
-        } else {
-            // No OUT endpoint: HID SET_REPORT control transfer.
-            // bmRequestType 0x21, bRequest 0x09, wValue 0x0200 (output
-            // report, id 0), wIndex = interface id.
-            connection.controlTransfer(
-                0x21,
-                0x09,
-                0x0200,
-                channel.usbInterface.id,
-                report,
-                report.size,
-                5_000,
+        val written = when {
+            endpointOut == null -> {
+                // No OUT endpoint: HID SET_REPORT control transfer.
+                connection.controlTransfer(
+                    0x21, 0x09, 0x0200, channel.usbInterface.id,
+                    report, report.size, 5_000,
+                )
+            }
+            endpointOut.type == UsbConstants.USB_ENDPOINT_XFER_INT -> {
+                val buffer = ByteBuffer.allocateDirect(report.size)
+                buffer.put(report)
+                buffer.rewind()
+                val request = UsbRequest()
+                try {
+                    if (!request.initialize(connection, endpointOut) ||
+                        !request.queue(buffer)
+                    ) {
+                        -1
+                    } else {
+                        val done = connection.requestWait(5_000)
+                        if (done === request) report.size else -1
+                    }
+                } finally {
+                    request.close()
+                }
+            }
+            else -> connection.bulkTransfer(
+                endpointOut, report, report.size, 5_000,
             )
         }
         if (written < 0) {
@@ -360,14 +397,38 @@ object UsbPairing {
 
     private fun readReport(channel: Channel, timeoutMs: Int): ByteArray? {
         val connection = channel.connection
-        val buffer = ByteArray(REPORT_SIZE + 1)
-        val read = connection.bulkTransfer(channel.endpointIn, buffer, buffer.size, timeoutMs)
+        val endpoint = channel.endpointIn
+        val raw: ByteArray
+        val read: Int
+        if (endpoint.type == UsbConstants.USB_ENDPOINT_XFER_INT) {
+            val buffer = ByteBuffer.allocateDirect(REPORT_SIZE + 1)
+            val request = UsbRequest()
+            try {
+                if (!request.initialize(connection, endpoint) ||
+                    !request.queue(buffer)
+                ) {
+                    return null
+                }
+                val done = connection.requestWait(timeoutMs.toLong())
+                    ?: return null
+                if (done !== request) return null
+                read = buffer.position()
+                raw = ByteArray(read)
+                buffer.rewind()
+                buffer.get(raw)
+            } finally {
+                request.close()
+            }
+        } else {
+            raw = ByteArray(REPORT_SIZE + 1)
+            read = connection.bulkTransfer(endpoint, raw, raw.size, timeoutMs)
+            if (read <= 0) return null
+        }
         if (read <= 0) return null
         return when {
-            // Tolerate a leading report ID byte if a stack adds one.
-            read == REPORT_SIZE + 1 -> buffer.copyOfRange(1, REPORT_SIZE + 1)
-            read < REPORT_SIZE -> buffer.copyOf(read) + ByteArray(REPORT_SIZE - read)
-            else -> buffer.copyOf(REPORT_SIZE)
+            read == REPORT_SIZE + 1 -> raw.copyOfRange(1, REPORT_SIZE + 1)
+            read < REPORT_SIZE -> raw.copyOf(read) + ByteArray(REPORT_SIZE - read)
+            else -> raw.copyOf(REPORT_SIZE)
         }
     }
 

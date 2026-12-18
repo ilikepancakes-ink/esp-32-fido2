@@ -41,3 +41,5 @@ bool ctap_pin_is_set(void);
 uint8_t ctap_companion_set_pin(const uint8_t *pin, size_t pin_len);
 uint8_t ctap_companion_verify_pin(const uint8_t *pin, size_t pin_len);
 bool ctap_companion_wait_up(void);
+bool ctap_companion_wait_up_cid(uint32_t cid);
+void ctap_companion_keepalive(uint32_t cid, uint8_t status);

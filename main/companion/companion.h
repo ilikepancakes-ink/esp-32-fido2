@@ -65,4 +65,4 @@ bool companion_pairing_active(void);
 // session_id) from the BLE pairing session. Verifies session binding,
 // proof, key PIN (if set) and touch before storing the credential.
 // Returns companion status byte.
-uint8_t companion_pair_over_usb(const uint8_t *payload, size_t len);
+uint8_t companion_pair_over_usb(uint32_t cid, const uint8_t *payload, size_t len);

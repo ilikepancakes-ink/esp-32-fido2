@@ -298,7 +298,7 @@ static void handle_message(uint32_t cid, uint8_t cmd, const uint8_t *data,
             send_message(cid, CMD_VENDOR_COMPANION_PAIR, &st, 1);
             break;
         }
-        uint8_t st = companion_pair_over_usb(data, len);
+        uint8_t st = companion_pair_over_usb(cid, data, len);
         send_message(cid, CMD_VENDOR_COMPANION_PAIR, &st, 1);
         break;
     }

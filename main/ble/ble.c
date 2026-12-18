@@ -43,6 +43,9 @@ static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_status_handle;
 static uint8_t s_own_addr_type;
 static int64_t s_boot_us;
+static int64_t s_conn_start_us;
+static volatile bool s_conn_encrypted;
+static bool s_conn_in_window;
 
 // RX reassembly (NimBLE host task only).
 static struct {
@@ -319,13 +322,6 @@ static const struct ble_gatt_svc_def s_services[] = {
 
 // --- GAP ----------------------------------------------------------------------
 
-static bool peer_is_bonded(const ble_addr_t *addr)
-{
-    struct ble_store_key_sec key = { .peer_addr = *addr, .idx = 0 };
-    struct ble_store_value_sec val;
-    return ble_store_read_peer_sec(&key, &val) == 0;
-}
-
 bool ble_advertising_enabled(void) { return s_adv_enabled; }
 
 void ble_set_advertising_enabled(bool enabled)
@@ -394,23 +390,22 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             }
         }
         ESP_LOGI(TAG, "BLE connected handle=%d", s_conn);
-        // Pairing window: unbonded peers only in first 5 minutes,
-        // or during a companion pairing window (BOOT hold, rapid
-        // blue blink), which is its own physical-presence gate.
-        struct ble_gap_conn_desc desc;
-        if (ble_gap_conn_find(s_conn, &desc) == 0 &&
-            !peer_is_bonded(&desc.peer_id_addr) &&
-            !companion_pairing_active() &&
-            esp_timer_get_time() - s_boot_us > PAIRING_WINDOW_US) {
-            ESP_LOGW(TAG, "unbonded peer outside pairing window, dropping");
-            ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
-            return 0;
-        }
+        s_conn_start_us = esp_timer_get_time();
+        s_conn_encrypted = false;
+        s_conn_in_window = companion_pairing_active() ||
+            esp_timer_get_time() - s_boot_us <= PAIRING_WINDOW_US;
+        // Do not drop here based on peer_is_bonded(peer_id_addr):
+        // bonded peers using a resolvable private address are not
+        // identity-resolved until encryption starts, so the store
+        // lookup misses and bonded reconnects outside the pairing
+        // window were dropped. Enforcement moves to encryption /
+        // pairing-complete / unencrypted grace timeout below.
         // Do not initiate security here: accessing the encrypted FIDO
         // characteristics triggers pairing/encryption from the client,
         // and initiating during service discovery raced BlueZ.
         return 0;
     case BLE_GAP_EVENT_DISCONNECT:
+        s_conn_encrypted = false;
         ESP_LOGI(TAG, "BLE disconnected reason=%d",
                  event->disconnect.reason);
         s_conn = BLE_HS_CONN_HANDLE_NONE;
@@ -423,10 +418,23 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_ENC_CHANGE:
         ESP_LOGI(TAG, "encryption change status=%d",
                  event->enc_change.status);
+        if (event->enc_change.status == 0) s_conn_encrypted = true;
         return 0;
     case BLE_GAP_EVENT_PARING_COMPLETE:
         ESP_LOGI(TAG, "pairing complete status=%d",
                  event->pairing_complete.status);
+        // A brand-new bond formed outside a pairing window is not
+        // allowed: delete it and drop. Bonded reconnects encrypt
+        // with the stored LTK and do not reach pairing-complete.
+        if (event->pairing_complete.status == 0 && !s_conn_in_window &&
+            !companion_pairing_active()) {
+            struct ble_gap_conn_desc desc;
+            if (ble_gap_conn_find(s_conn, &desc) == 0) {
+                ble_store_util_delete_peer(&desc.peer_id_addr);
+            }
+            ESP_LOGW(TAG, "new bond outside pairing window, dropping");
+            ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
+        }
         return 0;
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "MTU %d", event->mtu.value);
@@ -483,6 +491,13 @@ static void adv_watchdog_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(3000));
         if (s_conn == BLE_HS_CONN_HANDLE_NONE && !ble_gap_adv_active()) {
             start_advertising();
+        }
+        if (s_conn != BLE_HS_CONN_HANDLE_NONE && !s_conn_encrypted &&
+            !s_conn_in_window && !companion_pairing_active() &&
+            esp_timer_get_time() - s_conn_start_us > 15LL * 1000000) {
+            ESP_LOGW(TAG, "unencrypted peer outside pairing window, "
+                          "dropping");
+            ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
         }
     }
 }
