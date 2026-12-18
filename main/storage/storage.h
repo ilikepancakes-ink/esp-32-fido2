@@ -94,6 +94,21 @@ bool storage_large_blob_save(const uint8_t *buf, size_t len);
 bool storage_revoke_cred(const uint8_t cred_id[STORAGE_CRED_ID_LEN]);
 bool storage_cred_revoked(const uint8_t cred_id[STORAGE_CRED_ID_LEN]);
 
+// Companion app pairing (single slot). auth_key is the ECDH-derived
+// companion credential; peer identity is the bonded BLE identity
+// address. Stored in the same NVS namespace, so authenticatorReset
+// (storage_wipe_all) clears the companion pairing too.
+typedef struct {
+    bool paired;
+    uint8_t auth_key[32];
+    uint8_t peer_id_addr[6];
+    uint8_t peer_id_type;
+    uint8_t app_pub_hash[32];
+} companion_config_t;
+bool storage_companion_load(companion_config_t *cfg);
+bool storage_companion_save(const companion_config_t *cfg);
+bool storage_companion_clear(void);
+
 // Wipe everything (master secret, PIN, credentials, counter) and
 // regenerate a fresh master secret. authenticatorReset backend.
 bool storage_wipe_all(void);

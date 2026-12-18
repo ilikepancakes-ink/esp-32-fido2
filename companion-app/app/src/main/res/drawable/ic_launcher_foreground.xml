@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Simple key: ring plus stem and two teeth, centered in the safe zone. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,30 a16,16 0 1,0 0.1,0 Z M42,38 a8,8 0 1,1 -0.1,0 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,52 L78,78 L70,86 L62,78 L56,84 L48,76 L54,70 L46,62 Z" />
+</vector>

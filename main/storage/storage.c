@@ -493,6 +493,57 @@ bool storage_revoke_cred(const uint8_t cred_id[STORAGE_CRED_ID_LEN])
     return err == ESP_OK;
 }
 
+typedef struct {
+    uint8_t paired;
+    uint8_t peer_id_type;
+    uint8_t reserved[2];
+    uint8_t auth_key[32];
+    uint8_t peer_id_addr[6];
+    uint8_t app_pub_hash[32];
+} companion_blob_t;
+
+bool storage_companion_load(companion_config_t *cfg)
+{
+    memset(cfg, 0, sizeof(*cfg));
+    if (!s_open) return false;
+    companion_blob_t blob;
+    size_t len = sizeof(blob);
+    esp_err_t err = nvs_get_blob(s_nvs, "companion", &blob, &len);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return true;  // unpaired
+    if (err != ESP_OK || len != sizeof(blob)) return false;
+    cfg->paired = blob.paired != 0;
+    cfg->peer_id_type = blob.peer_id_type;
+    memcpy(cfg->auth_key, blob.auth_key, 32);
+    memcpy(cfg->peer_id_addr, blob.peer_id_addr, 6);
+    memcpy(cfg->app_pub_hash, blob.app_pub_hash, 32);
+    crypto_zeroize(&blob, sizeof(blob));
+    return true;
+}
+
+bool storage_companion_save(const companion_config_t *cfg)
+{
+    if (!s_open) return false;
+    companion_blob_t blob = {0};
+    blob.paired = cfg->paired ? 1 : 0;
+    blob.peer_id_type = cfg->peer_id_type;
+    memcpy(blob.auth_key, cfg->auth_key, 32);
+    memcpy(blob.peer_id_addr, cfg->peer_id_addr, 6);
+    memcpy(blob.app_pub_hash, cfg->app_pub_hash, 32);
+    esp_err_t err = nvs_set_blob(s_nvs, "companion", &blob, sizeof(blob));
+    if (err == ESP_OK) err = nvs_commit(s_nvs);
+    crypto_zeroize(&blob, sizeof(blob));
+    return err == ESP_OK;
+}
+
+bool storage_companion_clear(void)
+{
+    if (!s_open) return false;
+    esp_err_t err = nvs_erase_key(s_nvs, "companion");
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    if (err == ESP_OK) err = nvs_commit(s_nvs);
+    return err == ESP_OK;
+}
+
 bool storage_wipe_all(void)
 {
     if (!s_open) return false;

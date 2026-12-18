@@ -16,3 +16,4 @@ void led_success(void);         // green, fade away
 void led_new_credential(void);  // purple, fade away
 void led_failure(void);         // red, hold, fade away
 void led_wink(void);            // brief blue flash (CTAPHID WINK)
+void led_companion_pairing(bool pairing);  // rapid blue blink, top priority

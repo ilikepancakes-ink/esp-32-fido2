@@ -232,3 +232,48 @@ fixed, do not claim otherwise):
   pinUvAuthToken, pending GetNextAssertion state, or the ClientPIN
   ephemeral key; they take effect on the next command that checks
   them.
+
+## Companion app channel (Android)
+
+Separate custom BLE GATT service (`8f2e0001-5c3a-4d1e-9a77-2b6f0c1d4e50`),
+distinct from the FIDO `0xFFFD` service, for the Android companion app
+in `companion-app/`. Exactly one companion app pairs at a time.
+
+Pairing flow, in order:
+
+1. Hold BOOT for 3 seconds. The LED rapidly blinks blue and a 120
+   second pairing window opens. If a companion is already paired, the
+   hold is ignored completely.
+2. The app connects over the BLE companion channel and starts pairing
+   with an ECDH exchange. The key returns a session id. Nothing is
+   stored yet.
+3. The app prompts for the key PIN if one is set.
+4. Plug the key into the phone over USB OTG. The app proves
+   possession of the tentative auth key for that exact session id
+   over CTAPHID vendor command `0x41`. The key verifies the proof,
+   verifies the PIN with the ClientPIN verifier and retry counter,
+   and requires a touch. Only then is the companion credential stored.
+
+This is not FIDO authentication and not passkey enrollment. No
+MakeCredential or GetAssertion runs, and no resident credential is
+created for the app. The protocol reuses ClientPIN components (P-256
+ECDH, HKDF, PIN hash verification, HMAC) inside a custom protocol.
+The USB step binds physical approval to the specific Bluetooth
+session that started pairing, so a nearby attacker cannot substitute
+their own session.
+
+After pairing, BLE management sessions authenticate by
+challenge-response with the stored auth key, fresh nonces, strictly
+increasing sequence numbers and HMAC tags. Commands: status, start
+or stop FIDO BLE advertising, set PIN only if no PIN is set, list and
+delete resident credentials, unpair. List, delete and unpair verify
+the key PIN and require a touch. The companion channel is never a
+PIN bypass. Unpair from the paired app, or run authenticatorReset,
+which wipes the companion slot with everything else.
+
+
+Power note: the key has no battery. Bluetooth, companion and FIDO
+alike, only works while the key is plugged into USB power: phone
+OTG, computer, or power bank. The pairing plug-in can be that same
+connection. If the app cannot find the key over Bluetooth, plug it
+into power first.

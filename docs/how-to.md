@@ -321,3 +321,34 @@ the key to pair something new.
 
 The LED is a WS2812 on GPIO48 by default. Change `FIDO_LED_GPIO` in
 menuconfig if your board wires it elsewhere.
+
+## Companion app (Android)
+
+The companion app manages the key over a separate Bluetooth channel.
+It is not a passkey and pairing it creates no credential on the key.
+
+Pairing, in order:
+
+1. Hold BOOT for 3 seconds until the LED rapidly blinks blue. You
+   have 120 seconds. If an app is already paired, holding BOOT does
+   nothing. Unpair from the old app first, or reset the key.
+2. Open the app, pass the biometric or device password check, and
+   connect over Bluetooth. The app and key exchange keys and the key
+   issues a session id.
+3. If the key has a PIN, the app asks for it.
+4. Plug the key into the phone with USB OTG when the app asks. This
+   proves physical ownership and approves that exact Bluetooth
+   session. Touch BOOT once when the LED turns solid blue.
+
+After pairing, the app shows key status, can start or stop Bluetooth
+advertising for passkey use, can list and delete resident passkeys
+(key PIN plus touch required), and can set a PIN only if the key has
+no PIN yet. It cannot change or override an existing PIN. Settings
+includes unpair, which needs the key PIN and a touch.
+
+
+Power note: the key has no battery. Bluetooth, companion and FIDO
+alike, only works while the key is plugged into USB power: phone
+OTG, computer, or power bank. The pairing plug-in can be that same
+connection. If the app cannot find the key over Bluetooth, plug it
+into power first.

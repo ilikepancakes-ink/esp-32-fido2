@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "companion.h"
 #include "ctaphid.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -62,6 +63,18 @@ static const ble_uuid128_t UUID_CTRL = FIDO_UUID128(0xf1);
 static const ble_uuid128_t UUID_STATUS = FIDO_UUID128(0xf2);
 static const ble_uuid128_t UUID_CTRL_LEN = FIDO_UUID128(0xf3);
 static const ble_uuid128_t UUID_REV_BITFIELD = FIDO_UUID128(0xf4);
+
+// Companion service UUIDs 8f2e000X-5c3a-4d1e-9a77-2b6f0c1d4e50,
+// little-endian byte order for NimBLE structs.
+#define COMPANION_UUID128(x) \
+    BLE_UUID128_INIT(0x50, 0x4e, 0x1d, 0x0c, 0x6f, 0x2b, 0x77, 0x9a, \
+                     0x1e, 0x4d, 0x3a, 0x5c, (x), 0x00, 0x2e, 0x8f)
+static const ble_uuid128_t UUID_COMP_SVC = COMPANION_UUID128(0x01);
+static const ble_uuid128_t UUID_COMP_CMD = COMPANION_UUID128(0x02);
+static const ble_uuid128_t UUID_COMP_RESP = COMPANION_UUID128(0x03);
+static const ble_uuid128_t UUID_COMP_STATUS = COMPANION_UUID128(0x04);
+
+static volatile bool s_adv_enabled = true;
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void start_advertising(void);
@@ -273,6 +286,34 @@ static const struct ble_gatt_svc_def s_services[] = {
             { 0 },
         },
     },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &UUID_COMP_SVC.u,
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = &UUID_COMP_CMD.u,
+                .access_cb = companion_access_cmd,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC,
+            },
+            {
+                .uuid = &UUID_COMP_RESP.u,
+                .access_cb = companion_access_resp,
+                .val_handle = &companion_resp_handle,
+                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ |
+                         BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+            },
+            {
+                .uuid = &UUID_COMP_STATUS.u,
+                .access_cb = companion_access_status,
+                .val_handle = &companion_status_handle,
+                .flags = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_READ |
+                         BLE_GATT_CHR_F_READ_ENC |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+            },
+            { 0 },
+        },
+    },
     { 0 },
 };
 
@@ -285,8 +326,23 @@ static bool peer_is_bonded(const ble_addr_t *addr)
     return ble_store_read_peer_sec(&key, &val) == 0;
 }
 
+bool ble_advertising_enabled(void) { return s_adv_enabled; }
+
+void ble_set_advertising_enabled(bool enabled)
+{
+    s_adv_enabled = enabled;
+    if (!enabled) {
+        ble_gap_adv_stop();
+        ESP_LOGI(TAG, "BLE advertising disabled (companion)");
+    } else if (s_conn == BLE_HS_CONN_HANDLE_NONE &&
+               !ble_gap_adv_active()) {
+        start_advertising();
+    }
+}
+
 static void start_advertising(void)
 {
+    if (!s_adv_enabled) return;
     struct ble_gap_adv_params params = {
         .conn_mode = BLE_GAP_CONN_MODE_UND,
         .disc_mode = BLE_GAP_DISC_MODE_GEN,
@@ -305,6 +361,14 @@ static void start_advertising(void)
         ESP_LOGE(TAG, "adv set fields rc=%d", rc);
         return;
     }
+    // Companion service UUID rides in the scan response; the main
+    // advertisement already carries flags, name and FIDO 0xFFFD.
+    struct ble_hs_adv_fields rsp = { 0 };
+    rsp.uuids128 = (ble_uuid128_t[]) { UUID_COMP_SVC };
+    rsp.num_uuids128 = 1;
+    rsp.uuids128_is_complete = 1;
+    rc = ble_gap_adv_rsp_set_fields(&rsp);
+    if (rc != 0) ESP_LOGW(TAG, "adv rsp set fields rc=%d", rc);
     rc = ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER,
                            &params, gap_event, NULL);
     if (rc != 0) ESP_LOGE(TAG, "adv start rc=%d", rc);
@@ -321,6 +385,14 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         s_conn = event->connect.conn_handle;
         led_set_ble_connected(true);
+        {
+            struct ble_gap_conn_desc d0;
+            if (ble_gap_conn_find(s_conn, &d0) == 0) {
+                companion_on_connect(s_conn, &d0.peer_id_addr);
+            } else {
+                companion_on_connect(s_conn, NULL);
+            }
+        }
         ESP_LOGI(TAG, "BLE connected handle=%d", s_conn);
         // Pairing window: unbonded peers only in first 5 minutes.
         struct ble_gap_conn_desc desc;
@@ -341,6 +413,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         s_conn = BLE_HS_CONN_HANDLE_NONE;
         s_rx.active = false;
         led_set_ble_connected(false);
+        companion_on_disconnect();
         ctaphid_cancel(FIDO_BLE_CID);
         start_advertising();
         return 0;
@@ -457,6 +530,7 @@ void fido_ble_init(void)
         return;
     }
     ble_store_config_init();
+    companion_init();
     nimble_port_freertos_init(host_task);
     xTaskCreate(adv_watchdog_task, "ble_adv_wd", 3072, NULL, 3, NULL);
 }

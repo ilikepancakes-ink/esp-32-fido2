@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "ble.h"
+#include "companion.h"
 #include "ctap.h"
 #include "led.h"
 #include "sdkconfig.h"
@@ -27,6 +28,7 @@ static const char *TAG = "ctaphid";
 #define CMD_KEEPALIVE  0x3b
 #define CMD_ERROR      0x3f
 #define CMD_VENDOR_REBOOT 0x40  // dev only, see Kconfig
+#define CMD_VENDOR_COMPANION_PAIR 0x41  // companion USB pairing, gated
 
 #define CID_BROADCAST  0xffffffffu
 #define ERR_INVALID_CMD    0x01
@@ -170,7 +172,9 @@ static volatile bool s_cancel;
 
 static void keepalive_cb(uint32_t cid, uint8_t status)
 {
-    if (cid == FIDO_BLE_CID) {
+    if (cid == 0) {
+        return;  // companion channel: LED only, no transport keepalive
+    } else if (cid == FIDO_BLE_CID) {
         ble_send_keepalive(status);
     } else {
         send_message(cid, CMD_KEEPALIVE, &status, 1);
@@ -196,6 +200,8 @@ void ctaphid_cancel(uint32_t cid)
 {
     if (s_busy_cid == cid) s_cancel = true;
 }
+
+void ctaphid_clear_cancel(void) { s_cancel = false; }
 
 static bool cancelled_cb(void)
 {
@@ -282,6 +288,20 @@ static void handle_message(uint32_t cid, uint8_t cmd, const uint8_t *data,
             s_cancel = true;
         }
         break;
+    case CMD_VENDOR_COMPANION_PAIR: {
+        // Companion pairing approval over USB. Not CTAP, not passkey
+        // enrollment: payload is session_id||proof||pin_len||pin
+        // binding approval to the BLE pairing session. Response is
+        // one status byte. Hostile lengths rejected here and inside.
+        if (len < 49 || len > 49 + 63) {
+            uint8_t st = 10;  // ST_INVALID
+            send_message(cid, CMD_VENDOR_COMPANION_PAIR, &st, 1);
+            break;
+        }
+        uint8_t st = companion_pair_over_usb(data, len);
+        send_message(cid, CMD_VENDOR_COMPANION_PAIR, &st, 1);
+        break;
+    }
     case CMD_CBOR:
         if (!ctaphid_submit_cbor(cid, data, len)) {
             send_error(cid, ERR_CHANNEL_BUSY);

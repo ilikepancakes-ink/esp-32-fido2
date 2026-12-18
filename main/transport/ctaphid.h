@@ -37,3 +37,4 @@ void ctaphid_task(void);
 // Returns false if another operation is in flight (channel busy).
 bool ctaphid_submit_cbor(uint32_t cid, const uint8_t *data, uint16_t len);
 void ctaphid_cancel(uint32_t cid);
+void ctaphid_clear_cancel(void);

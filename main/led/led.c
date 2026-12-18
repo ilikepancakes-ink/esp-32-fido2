@@ -30,6 +30,7 @@ static rmt_channel_handle_t s_chan;
 static rmt_encoder_handle_t s_enc;
 static volatile bool s_ble_connected;
 static volatile bool s_up_wait;
+static volatile bool s_companion_pairing;
 // Result animation: color + start time + hold ms + fade ms.
 static volatile int64_t s_anim_start_us;
 static volatile int s_anim_hold_ms;
@@ -76,7 +77,10 @@ static void led_task(void *arg)
     for (;;) {
         int64_t now = esp_timer_get_time();
         rgb_t want;
-        if (s_up_wait) {
+        if (s_companion_pairing) {
+            // Rapid blue blink: 120ms on, 120ms off, full brightness.
+            want = ((now / 120000) % 2 == 0) ? COL_UP : COL_OFF;
+        } else if (s_up_wait) {
             want = COL_UP;
         } else if (s_anim_active) {
             int64_t elapsed_ms = (now - s_anim_start_us) / 1000;
@@ -119,6 +123,7 @@ void led_success(void) { start_anim(COL_OK, 400, 900); }
 void led_new_credential(void) { start_anim(COL_NEW, 600, 1200); }
 void led_failure(void) { start_anim(COL_FAIL, 1500, 700); }
 void led_wink(void) { start_anim(COL_UP, 250, 400); }
+void led_companion_pairing(bool pairing) { s_companion_pairing = pairing; }
 
 void led_init(void)
 {

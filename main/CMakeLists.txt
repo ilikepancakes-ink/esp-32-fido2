@@ -9,6 +9,7 @@ idf_component_register(
         "storage/storage.c"
         "ble/ble.c"
         "led/led.c"
+        "companion/companion.c"
     INCLUDE_DIRS
         "."
         "transport"
@@ -17,6 +18,7 @@ idf_component_register(
         "storage"
         "ble"
         "led"
+        "companion"
     REQUIRES
         esp_tinyusb
         mbedtls

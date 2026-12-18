@@ -31,3 +31,13 @@ void ctap_init(const ctap_transport_cb_t *cb);
 // Runs in the CTAP task context; may block on user presence.
 void ctap_handle_cbor(uint32_t cid, const uint8_t *data, size_t len,
                       uint8_t *resp, size_t resp_cap, size_t *resp_len);
+
+// --- Companion app helpers (main/companion) -------------------------------
+// These reuse the exact PIN verifier, retry counter and user-presence
+// path as CTAP ClientPIN. The companion channel is not a PIN bypass:
+// management operations verify the key PIN here and require touch.
+// Return values are CTAP status bytes (0 = OK).
+bool ctap_pin_is_set(void);
+uint8_t ctap_companion_set_pin(const uint8_t *pin, size_t pin_len);
+uint8_t ctap_companion_verify_pin(const uint8_t *pin, size_t pin_len);
+bool ctap_companion_wait_up(void);

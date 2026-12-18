@@ -128,3 +128,24 @@ restate them will be closed as known issues:
   re-enrollment. The entry will say so.
 - Flashing an update does not burn eFuses and does not wipe
   credentials, unless the bulletin entry says otherwise.
+
+
+## Companion app channel
+
+The Android companion app uses a separate custom BLE GATT service,
+not the FIDO service. One companion pairs at a time. Pairing starts
+over BLE inside a BOOT-hold window (rapid blue blink, 120 seconds),
+then requires physical USB plug-in to the phone, proof of the
+tentative auth key bound to that exact BLE session id, key PIN
+verification through the ClientPIN verifier if a PIN is set, and a
+touch. If a companion is already paired, the BOOT hold is ignored.
+This is not FIDO authentication and creates no passkey credential.
+
+Management sessions use challenge-response with the stored auth key,
+fresh nonces, sequence numbers and HMAC tags over an encrypted
+bonded link. Listing or deleting credentials and unpairing verify
+the key PIN and require touch. Setting a PIN through the app works
+only when no PIN is set. The companion auth key is stored in the
+same unencrypted NVS as other key material until lockdown, so the
+flash-readout limit above applies to it too. AuthenticatorReset
+wipes the companion pairing.

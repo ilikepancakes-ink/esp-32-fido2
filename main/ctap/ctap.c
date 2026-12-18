@@ -310,6 +310,7 @@ static void pin_token_clear(void)
     s_pin_token.active = false;
 }
 
+
 // Verify pinUvAuthParam: pinUvAuthProtocol 2 authenticate() is the
 // full HMAC-SHA256(token, clientDataHash) (32 bytes; protocol 1 truncates).
 // Returns CTAP_OK or an error status.
@@ -1496,6 +1497,56 @@ static uint8_t pin_store_new(pin_config_t *pin, const uint8_t *new_pin,
     s_pin_consecutive_failures = 0;
     pin_token_clear();
     return storage_pin_save(pin) ? CTAP_OK : CTAP_ERR_OPERATION_DENIED;
+}
+
+// --- Companion app helpers ---------------------------------------------------
+// Same verifier/retry/UP machinery as ClientPIN; no bypass.
+
+bool ctap_pin_is_set(void)
+{
+    pin_config_t pin;
+    bool ok = storage_pin_load(&pin) && pin.pin_set;
+    crypto_zeroize(&pin, sizeof(pin));
+    return ok;
+}
+
+uint8_t ctap_companion_set_pin(const uint8_t *pin_bytes, size_t pin_len)
+{
+    pin_config_t pin;
+    if (!storage_pin_load(&pin)) return CTAP_ERR_OPERATION_DENIED;
+    if (pin.pin_set) {
+        crypto_zeroize(&pin, sizeof(pin));
+        return CTAP_ERR_PIN_POLICY;  // never override an existing PIN
+    }
+    auth_config_t cfg;
+    storage_auth_config_load(&cfg);
+    if (pin_len < cfg.min_pin_length || pin_len > 63) {
+        crypto_zeroize(&pin, sizeof(pin));
+        return CTAP_ERR_PIN_POLICY;
+    }
+    uint8_t result = pin_store_new(&pin, pin_bytes, pin_len);
+    crypto_zeroize(&pin, sizeof(pin));
+    if (result == CTAP_OK) ESP_LOGI(TAG, "PIN set via companion app");
+    return result;
+}
+
+uint8_t ctap_companion_verify_pin(const uint8_t *pin_bytes, size_t pin_len)
+{
+    if (pin_len == 0 || pin_len > 63) return CTAP_ERR_PIN_INVALID;
+    pin_config_t pin;
+    if (!storage_pin_load(&pin)) return CTAP_ERR_OPERATION_DENIED;
+    uint8_t hash[32];
+    crypto_sha256(pin_bytes, pin_len, hash);
+    uint8_t result = pin_verify_hash(&pin, hash);  // LEFT(SHA256(pin),16)
+    crypto_zeroize(hash, sizeof(hash));
+    crypto_zeroize(&pin, sizeof(pin));
+    return result;
+}
+
+bool ctap_companion_wait_up(void)
+{
+    // cid 0: no transport keepalive routing; LED shows solid blue.
+    return wait_user_presence(0) == CTAP_OK;
 }
 
 // Verify pinUvAuthParam (key 4): protocol 2 authenticate() is the full
