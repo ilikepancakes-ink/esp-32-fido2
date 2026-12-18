@@ -7,6 +7,8 @@ idf_component_register(
         "ctap/cbor.c"
         "crypto/crypto.c"
         "storage/storage.c"
+        "ble/ble.c"
+        "led/led.c"
     INCLUDE_DIRS
         "."
         "transport"
@@ -14,10 +16,13 @@ idf_component_register(
         "crypto"
         "storage"
         "ble"
+        "led"
     REQUIRES
         esp_tinyusb
         mbedtls
         nvs_flash
         esp_driver_gpio
+        esp_driver_rmt
+        bt
         esp_timer
 )

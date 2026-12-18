@@ -289,8 +289,35 @@ PIN retries show as undefined in `fido2-token -I`:
   strong possession factor, not a tamper proof vault, until lockdown.
 - Packed self-attestation only. No FIDO certification, no MDS entry.
   Some enterprise services reject unknown AAGUIDs.
-- USB only. No BLE, no NFC, no CTAP1/U2F.
-- Wi-Fi and Bluetooth code is compiled out of the firmware. The radios
-  exist in silicon but no driver code ships in the image.
+- USB and BLE. No NFC, no CTAP1/U2F.
+- Wi-Fi code is compiled out of the firmware. Bluetooth is NimBLE
+  peripheral only. The Wi-Fi radio exists in silicon but no Wi-Fi
+  driver code ships in the image.
 - PIN is the main defense against a stolen key. Use a PIN longer than
   the 4 character minimum if the key protects anything serious.
+
+## Bluetooth use
+
+The key advertises as `esp32-fido-key` with the FIDO service. Pairing
+a new device only works in the first 5 minutes after you plug the key
+in. After that, only devices that already bonded can connect. Replug
+the key to pair something new.
+
+1. Plug the key in.
+2. On the phone or computer, start the passkey flow and pick the
+   Bluetooth security key option, or pair `esp32-fido-key` in system
+   Bluetooth settings first.
+3. Enter the PIN when asked, then press BOOT when the LED turns solid
+   blue.
+
+## LED states
+
+- Idle: white at 10% brightness.
+- Connected over Bluetooth: blinking blue at 10% brightness.
+- Ready for touch: solid blue. Press BOOT.
+- Success: green, then fades back to idle.
+- New credential created: purple, then fades back to idle.
+- Failure: red for about 1.5 seconds, then fades back.
+
+The LED is a WS2812 on GPIO48 by default. Change `FIDO_LED_GPIO` in
+menuconfig if your board wires it elsewhere.

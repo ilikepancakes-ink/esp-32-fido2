@@ -2,7 +2,9 @@
 
 #include <string.h>
 
+#include "ble.h"
 #include "ctap.h"
+#include "led.h"
 #include "sdkconfig.h"
 #include "usb_descriptors.h"
 #include "esp_log.h"
@@ -168,7 +170,31 @@ static volatile bool s_cancel;
 
 static void keepalive_cb(uint32_t cid, uint8_t status)
 {
-    send_message(cid, CMD_KEEPALIVE, &status, 1);
+    if (cid == FIDO_BLE_CID) {
+        ble_send_keepalive(status);
+    } else {
+        send_message(cid, CMD_KEEPALIVE, &status, 1);
+    }
+}
+
+bool ctaphid_submit_cbor(uint32_t cid, const uint8_t *data, uint16_t len)
+{
+    if (s_busy_cid != 0 || len > CTAPHID_MAX_MESSAGE_SIZE) return false;
+    static cbor_msg_t msg;
+    msg.cid = cid;
+    msg.len = len;
+    memcpy(msg.data, data, len);
+    s_busy_cid = cid;
+    if (xQueueSend(s_cbor_queue, &msg, 0) != pdTRUE) {
+        s_busy_cid = 0;
+        return false;
+    }
+    return true;
+}
+
+void ctaphid_cancel(uint32_t cid)
+{
+    if (s_busy_cid == cid) s_cancel = true;
 }
 
 static bool cancelled_cb(void)
@@ -192,7 +218,11 @@ static void ctap_task(void *arg)
         ctap_handle_cbor(msg.cid, msg.data, msg.len,
                          resp, sizeof(resp), &resp_len);
         if (resp_len > 0) {
-            send_message(msg.cid, CMD_CBOR, resp, (uint16_t)resp_len);
+            if (msg.cid == FIDO_BLE_CID) {
+                ble_send_response(resp, resp_len);
+            } else {
+                send_message(msg.cid, CMD_CBOR, resp, (uint16_t)resp_len);
+            }
         }
         s_busy_cid = 0;
     }
@@ -243,8 +273,8 @@ static void handle_message(uint32_t cid, uint8_t cmd, const uint8_t *data,
         send_message(cid, CMD_PING, data, len);
         break;
     case CMD_WINK:
-        ESP_LOGI(TAG, "WINK cid=0x%08lx (no LED wired yet)",
-                 (unsigned long)cid);
+        ESP_LOGI(TAG, "WINK cid=0x%08lx", (unsigned long)cid);
+        led_wink();
         send_message(cid, CMD_WINK, NULL, 0);
         break;
     case CMD_CANCEL:
@@ -252,22 +282,11 @@ static void handle_message(uint32_t cid, uint8_t cmd, const uint8_t *data,
             s_cancel = true;
         }
         break;
-    case CMD_CBOR: {
-        if (s_busy_cid != 0) {
-            send_error(cid, ERR_CHANNEL_BUSY);
-            break;
-        }
-        static cbor_msg_t msg;
-        msg.cid = cid;
-        msg.len = len;
-        memcpy(msg.data, data, len);
-        s_busy_cid = cid;
-        if (xQueueSend(s_cbor_queue, &msg, 0) != pdTRUE) {
-            s_busy_cid = 0;
+    case CMD_CBOR:
+        if (!ctaphid_submit_cbor(cid, data, len)) {
             send_error(cid, ERR_CHANNEL_BUSY);
         }
         break;
-    }
 #ifdef CONFIG_FIDO_DEV_VENDOR_REBOOT
     case CMD_VENDOR_REBOOT:
         send_message(cid, CMD_VENDOR_REBOOT, NULL, 0);

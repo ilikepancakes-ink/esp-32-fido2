@@ -30,3 +30,10 @@ void ctaphid_on_tx_complete(void);
 
 // No-op now (TX/RX have their own tasks); kept for app loop.
 void ctaphid_task(void);
+
+// Shared CTAP dispatch for non-USB transports. BLE uses a fixed
+// pseudo-CID; responses/keepalives for it route to ble_send_*.
+#define FIDO_BLE_CID 0xB1E00001u
+// Returns false if another operation is in flight (channel busy).
+bool ctaphid_submit_cbor(uint32_t cid, const uint8_t *data, uint16_t len);
+void ctaphid_cancel(uint32_t cid);

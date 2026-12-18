@@ -8,6 +8,7 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "led.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -171,9 +172,11 @@ void ctap_init(const ctap_transport_cb_t *cb)
 // Returns CTAP_OK, CTAP_ERR_USER_ACTION_TIMEOUT or KEEPALIVE_CANCEL.
 static uint8_t wait_user_presence(uint32_t cid)
 {
+    led_up_wait(true);  // solid blue: ready for physical interaction
 #if CONFIG_FIDO_DEV_AUTO_UP
     if (s_cb.keepalive) s_cb.keepalive(cid, 2);
     vTaskDelay(pdMS_TO_TICKS(50));
+    led_up_wait(false);
     return CTAP_OK;
 #else
     int64_t deadline = esp_timer_get_time() + (int64_t)UP_TIMEOUT_MS * 1000;
@@ -183,6 +186,7 @@ static uint8_t wait_user_presence(uint32_t cid)
     while (esp_timer_get_time() < deadline) {
         esp_task_wdt_reset();
         if (s_cb.cancelled && s_cb.cancelled()) {
+            led_up_wait(false);
             return CTAP_ERR_KEEPALIVE_CANCEL;
         }
         int64_t now = esp_timer_get_time();
@@ -196,10 +200,14 @@ static uint8_t wait_user_presence(uint32_t cid)
             low_stable_ms = 0;
         } else if (saw_released) {
             low_stable_ms += 10;
-            if (low_stable_ms >= 30) return CTAP_OK;  // debounced press
+            if (low_stable_ms >= 30) {
+                led_up_wait(false);
+                return CTAP_OK;  // debounced press
+            }
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    led_up_wait(false);
     return CTAP_ERR_USER_ACTION_TIMEOUT;
 #endif
 }
@@ -628,8 +636,9 @@ static uint8_t cmd_get_info(cbor_writer_t *w)
     cbor_w_int(w, 8);  // maxCredentialIdLength
     cbor_w_uint(w, STORAGE_CRED_ID_LEN);
     cbor_w_int(w, 9);  // transports
-    cbor_w_array(w, 1);
+    cbor_w_array(w, 2);
     cbor_w_text(w, "usb");
+    cbor_w_text(w, "ble");
     cbor_w_int(w, 10);  // algorithms
     cbor_w_array(w, 1);
     cbor_w_map(w, 2);
@@ -642,7 +651,7 @@ static uint8_t cmd_get_info(cbor_writer_t *w)
     cbor_w_int(w, 13);  // minPINLength (current floor)
     cbor_w_uint(w, cfg.min_pin_length);
     cbor_w_int(w, 14);  // firmwareVersion
-    cbor_w_uint(w, 0x00030000);
+    cbor_w_uint(w, 0x00040000);
     cbor_w_int(w, 16);  // maxRPIDsForSetMinPINLength
     cbor_w_uint(w, STORAGE_MAX_MINPIN_RPIDS);
     cbor_w_int(w, 20);  // remainingDiscoverableCredentials
@@ -2306,8 +2315,9 @@ static uint8_t cmd_reset(uint32_t cid)
     return CTAP_OK;
 }
 
-void ctap_handle_cbor(uint32_t cid, const uint8_t *data, size_t len,
-                      uint8_t *resp, size_t resp_cap, size_t *resp_len)
+static void handle_cbor_inner(uint32_t cid, const uint8_t *data, size_t len,
+                              uint8_t *resp, size_t resp_cap,
+                              size_t *resp_len)
 {
     *resp_len = 0;
     s_current_cid = cid;
@@ -2403,4 +2413,28 @@ void ctap_handle_cbor(uint32_t cid, const uint8_t *data, size_t len,
     }
     resp[0] = err;
     *resp_len = (err == CTAP_OK && has_map) ? 1 + w.len : 1;
+}
+
+void ctap_handle_cbor(uint32_t cid, const uint8_t *data, size_t len,
+                      uint8_t *resp, size_t resp_cap, size_t *resp_len)
+{
+    handle_cbor_inner(cid, data, len, resp, resp_cap, resp_len);
+    if (len == 0 || *resp_len == 0) return;
+    uint8_t cmd = data[0];
+    uint8_t err = resp[0];
+    if (err == CTAP_OK) {
+        if (cmd == CMD_MAKE_CREDENTIAL) {
+            led_new_credential();  // purple fade: new key added
+        } else if (cmd == CMD_GET_ASSERTION ||
+                   cmd == CMD_GET_NEXT_ASSERTION ||
+                   cmd == CMD_SELECTION) {
+            led_success();  // green fade
+        }
+    } else if (err != CTAP_ERR_KEEPALIVE_CANCEL &&
+               err != CTAP_ERR_NO_CREDENTIALS &&
+               err != CTAP_ERR_CREDENTIAL_EXCLUDED) {
+        // Routine silent-preflight outcomes above do not flash red;
+        // real failures do.
+        led_failure();
+    }
 }

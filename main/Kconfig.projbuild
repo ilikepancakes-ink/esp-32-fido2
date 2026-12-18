@@ -19,4 +19,14 @@ config FIDO_DEV_VENDOR_REBOOT
         the TinyUSB stack repeatedly; HID-only is also the
         production shape). MUST be off in the final build.
 
+config FIDO_LED_GPIO
+    int "Status LED (WS2812) GPIO"
+    default 48
+    range 0 48
+    help
+        GPIO driving the onboard WS2812 RGB status LED. 48 is the
+        ESP32-S3-DevKitC-1 default; some boards use 38. The dedicated
+        PCB design uses a plain LED on GPIO21 and needs a driver
+        change, not just this setting.
+
 endmenu

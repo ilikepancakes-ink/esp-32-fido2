@@ -108,7 +108,10 @@ restate them will be closed as known issues:
 - The revocation denylist holds 64 credential hashes. After 64 later
   revocations, the oldest revoked credential can work again through
   an allowList.
-- USB only. No BLE, NFC, or CTAP1/U2F transport.
+- USB and BLE transports. No NFC or CTAP1/U2F. BLE pairing for new
+  devices only works in the first 5 minutes after plug-in; after
+  that only bonded peers connect. FIDO characteristics require an
+  encrypted link.
 - PIN retry limit is 8 total attempts, with a replug required after 3
   consecutive failures. A weak PIN is still weak. Use a longer PIN
   than the 4 character minimum for anything serious.

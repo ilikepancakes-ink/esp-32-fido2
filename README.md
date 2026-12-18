@@ -1,8 +1,11 @@
 # esp32-fido-key
 
 A FIDO2/CTAP2 security key on an ESP32-S3 (16MB flash, 8MB PSRAM),
+built hardening-first: roughly 10% authenticator, 90% attack-surface
+removal and key protection. Anything the key does not need is compiled
+out, not merely unused.
 
-**Status: working CTAP 2.1 authenticator** (USB HID transport).
+**Status: working CTAP 2.1 authenticator** (USB HID + BLE transports).
 MakeCredential/GetAssertion (resident + non-resident), ClientPIN
 protocol 2, credProtect, hmac-secret(+mc), credMgmt, largeBlobs,
 authenticatorConfig/minPinLength/alwaysUv. Acceptance suite in
@@ -10,16 +13,21 @@ authenticatorConfig/minPinLength/alwaysUv. Acceptance suite in
 libfido2/systemd key-agreement-reuse regressions. Verified in Firefox
 (webauthn.io) and enrolled as a LUKS2 FIDO2 unlock token
 (systemd-cryptenroll, PIN + touch). No FIDO certification claim;
-packed self-attestation, dev AAGUID/VID/PID. BLE transport and the
-eFuse lockdown ceremony (Secure Boot V2, flash/NVS encryption) are
-future milestones, master secret and PIN verifier are still
+packed self-attestation, dev AAGUID/VID/PID. BLE transport (NimBLE,
+FIDO GATT service 0xFFFD, pairing only in the first 5 minutes after
+plug-in, bonded peers after that) and the LED status states landed
+2026-12-18. The eFuse lockdown ceremony (Secure Boot V2, flash/NVS
+encryption) is a future milestone — master secret and PIN verifier are still
 plaintext in NVS until then, so treat physical possession accordingly.
 
 ## Hardware
 
 - ESP32-S3 QFN56 rev v0.2, 16MB quad flash, 8MB embedded PSRAM
   (PSRAM deliberately never enabled)
-- Native USB (OTG) for CTAPHID; BLE is the planned secondary transport
+- Native USB (OTG) for CTAPHID; BLE (NimBLE) secondary transport
+- WS2812 status LED on GPIO48 (Kconfig `FIDO_LED_GPIO`): idle white
+  10%, BLE connected blinking blue 10%, waiting for touch solid blue,
+  success green fade, new credential purple fade, failure red
 - eFuses virgin as of 2026-12-16; full flash backup taken before dev work
 
 ## Architecture
@@ -34,7 +42,8 @@ main/
   ctap/                 CTAP2 core            (milestone 2)
   crypto/               P-256/HKDF/AES-GCM    (milestone 2)
   storage/              resident credentials  (milestone 2/3)
-  ble/                  CTAP over BLE GATT    (later milestone)
+  ble/                  CTAP over BLE GATT (NimBLE, 0xFFFD)
+  led/                  WS2812 status LED state machine
 ```
 
 Transports are dumb pipes; all authenticator logic will live behind the
@@ -44,7 +53,7 @@ ctap/ boundary so USB and BLE share one audited core.
 
 The composite device includes a CDC serial interface for boot logs and
 1200-baud-touch reflashing. **It must be removed in the production
-build**  a security key must not expose a serial console. It accepts
+build** — a security key must not expose a serial console. It accepts
 no commands (only `?` reprints the banner); there is no shell even in dev.
 
 ## Threat model
@@ -58,7 +67,9 @@ In scope:
 - Firmware substitution: Secure Boot V2 (RSA) at lockdown; no OTA ever,
   updates are physical-access only.
 - Radio attack surface: Wi-Fi/802.15.4/BT-Classic compiled out forever;
-  BLE (later) advertises only in a button-triggered pairing window.
+  BLE is NimBLE peripheral only, new bonding only in the first
+  5 minutes after plug-in, encrypted characteristics, bonded peers
+  only after the window.
 
 Out of scope / accepted limits:
 - Lab-grade physical attacks (fault injection, decapping, side channels
@@ -69,10 +80,14 @@ Out of scope / accepted limits:
 
 ## Hardening posture (from the first commit)
 
-- Wi-Fi, Bluetooth, PSRAM: excluded from the build entirely via
-  `set(COMPONENTS main)` (top-level `CMakeLists.txt`); verified zero
-  Wi-Fi/BT/lwIP symbols in the final ELF. `CONFIG_ESP_WIFI_ENABLED` is
+- Wi-Fi and PSRAM: excluded from the build entirely via
+  `set(COMPONENTS main bt)` (top-level `CMakeLists.txt`). The bt
+  component drags in coexistence/PHY tables, but the final ELF has
+  zero lwIP symbols and no Wi-Fi stack. `CONFIG_ESP_WIFI_ENABLED` is
   promptless in IDF 5.5, so component exclusion is the real switch.
+- Heap poisoning is LIGHT, not comprehensive: comprehensive poisoning
+  broke NimBLE connection handling (disconnect during GATT discovery,
+  found 2026-12-18).
 - Single factory app partition, no OTA slots (`partitions.csv`)
 - Memory protection (PMS), strong stack canaries, heap poisoning (dev),
   brownout detector at highest threshold, panic = reboot
@@ -90,7 +105,8 @@ Out of scope / accepted limits:
    webauthn.io test.
 3. **Storage:** resident credentials in encrypted-ready NVS, retry
    counters, credential management if needed.
-4. **BLE transport:** NimBLE, CTAP GATT service 0xFFFD, pairing window.
+4. **BLE transport (done 2026-12-18):** NimBLE, CTAP GATT service
+   0xFFFD, 5-minute pairing window, LED status states.
 5. **Hardening pass:** fuzz CTAPHID/CBOR, audit, remove CDC, prod config.
 6. **Lockdown ceremony:** eFuses, per `docs/HARDENING.md`. Irreversible;
    rehearse on a sacrificial board (the C6) first.
@@ -110,7 +126,7 @@ cycle. The final/prod build has that and CONFIG_FIDO_DEV_AUTO_UP off,
 so reflashing it requires ROM download mode: hold BOOT, tap RST,
 release BOOT (native USB port), then flash with
 `esptool --after watchdog-reset` (plain hard-reset re-enters download
-on this board   GPIO0 samples low).
+on this board — GPIO0 samples low).
 
 ## Milestone 2 status (2026-12-17)
 
@@ -122,7 +138,7 @@ ClientPIN protocol 2 (setPIN/changePIN/getPinUvAuthToken with
 permissions+RP binding, wrong-PIN retry decrement), Reset,
 Selection. Credential keys are HKDF-derived from an on-device master
 secret (never stored); resident metadata AES-256-GCM-wrapped in the
-`creds` NVS partition (not yet NVS-encrypted   lockdown milestone).
+`creds` NVS partition (not yet NVS-encrypted — lockdown milestone).
 HID-only enumeration (no CDC), Wi-Fi/BT/PSRAM compiled out, zero
 non-ROM Wi-Fi/BT/lwIP symbols in the ELF. Final build flashed with
 dev auto-presence and vendor-reboot OFF, board left reset, PIN unset.
@@ -130,7 +146,7 @@ dev auto-presence and vendor-reboot OFF, board left reset, PIN unset.
 Known limits: no BLE transport yet, no credential management
 (credMgmt=false), no credProtect/largeBlob/hmac-secret extensions
 (unsupported extension inputs are ignored per CTAP2, with no
-extension outputs and the ED flag clear   a credProtect "enforce"
+extension outputs and the ED flag clear — a credProtect "enforce"
 request is therefore NOT enforced, and an RP checking for the
 credProtect output will see it absent; erroring with 0x16 instead
 broke Firefox, whose authenticator-rs sends extensions regardless
@@ -147,7 +163,7 @@ slow (~6s per PBKDF2 at 240MHz; processing keepalives sent).
    Register. When prompted for the security key, **press the BOOT
    button** on the board (fresh press; 30s window).
 3. Set a PIN when the browser/OS asks (first registration), or enter
-   it on later logins. PIN operations take several seconds   that is
+   it on later logins. PIN operations take several seconds — that is
    the KDF, keepalives are sent; do not unplug.
 4. Authenticate with the same username + BOOT press to verify.
 
@@ -183,14 +199,14 @@ Implemented on top of milestone 2, each with acceptance tests in
 | GetInfo | Extensions/options accurate; maxSerializedLargeBlobArray, forcePINChange, minPINLength, firmwareVersion, maxRPIDsForSetMinPINLength, attestationFormats, authenticatorConfigCommands added |
 | Options/list validation | MC rejects `up`, GA rejects `rk`; allow/exclude lists capped at maxCredentialCountInList=8 (LIMIT_EXCEEDED) |
 
-Not implemented / honest limits: BLE transport, bio enrollment,
+Not implemented / honest limits: bio enrollment,
 enterprise attestation, pinComplexityPolicy (UNSUPPORTED_OPTION),
 credBlob, thirdPartyPayment, CTAP1/U2F, pinUvAuthProtocol 1 (protocol
 2 only), FIDO certification/MDS (packed self-attestation only, dev
 AAGUID/VID/PID). No certification claim is made or implied.
 Revocation denylist holds 64 credential hashes (oldest dropped);
 resident capacity 32. Master secret + PIN verifier still plaintext in
-NVS until lockdown (flash/NVS encryption)   unchanged.
+NVS until lockdown (flash/NVS encryption) — unchanged.
 
 Known limits from the 2026-12-17 review, deliberately deferred (not
 fixed, do not claim otherwise):
