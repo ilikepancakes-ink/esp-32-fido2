@@ -394,10 +394,13 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             }
         }
         ESP_LOGI(TAG, "BLE connected handle=%d", s_conn);
-        // Pairing window: unbonded peers only in first 5 minutes.
+        // Pairing window: unbonded peers only in first 5 minutes,
+        // or during a companion pairing window (BOOT hold, rapid
+        // blue blink), which is its own physical-presence gate.
         struct ble_gap_conn_desc desc;
         if (ble_gap_conn_find(s_conn, &desc) == 0 &&
             !peer_is_bonded(&desc.peer_id_addr) &&
+            !companion_pairing_active() &&
             esp_timer_get_time() - s_boot_us > PAIRING_WINDOW_US) {
             ESP_LOGW(TAG, "unbonded peer outside pairing window, dropping");
             ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
